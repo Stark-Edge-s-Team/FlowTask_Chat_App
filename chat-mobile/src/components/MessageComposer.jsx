@@ -220,13 +220,11 @@ const MessageComposer = React.memo(function MessageComposer({
   // Measure or estimate all non-editor composer chrome to avoid pushing layout off screen
   const hasBanner = Boolean(replyingTo || editingMessage);
   const bannerEstimatedHeight = hasBanner ? moderateScale(48) : 0;
-  const toolbarEstimatedHeight = showToolbar ? moderateScale(44) : 0;
   const filesEstimatedHeight = pendingFiles.length > 0 ? moderateScale(76) : 0;
   const composerBottomRowHeight = moderateScale(48);
   const containerPaddings = moderateScale(24);
   const nonEditorOverhead =
     bannerEstimatedHeight +
-    toolbarEstimatedHeight +
     filesEstimatedHeight +
     composerBottomRowHeight +
     containerPaddings;
@@ -1018,30 +1016,12 @@ const MessageComposer = React.memo(function MessageComposer({
         <View
           style={[
             styles.inputContainer,
-            showToolbar && styles.inputContainerWithToolbar,
             {
               borderColor: colors.border,
               backgroundColor: colors.inputBackground,
             },
           ]}
         >
-          {showToolbar && (
-            <FormattingToolbar
-              colors={colors}
-              formatState={formatState}
-              onCommand={handleEditorCommand}
-              onInsertMention={() => {
-                editorRef.current?.insertText('@');
-                setMentionQuery('');
-                setMentionVisible(true);
-              }}
-              onLink={() => {
-                setLinkUrl('https://');
-                setLinkModalVisible(true);
-              }}
-            />
-          )}
-
           {pendingFiles.length > 0 && (
             <ScrollView
               horizontal
@@ -1153,28 +1133,57 @@ const MessageComposer = React.memo(function MessageComposer({
           </View>
 
           <View style={[styles.composerRow, { justifyContent: 'space-between', paddingHorizontal: moderateScale(8), paddingBottom: moderateScale(8) }]}>
-            <View style={[styles.sideButtons, { gap: moderateScale(10) }]}>
-              <TouchableOpacity style={[styles.iconButton, { backgroundColor: colors.border, borderRadius: moderateScale(16), padding: moderateScale(6), marginLeft: moderateScale(4) }]} onPress={handleAttach}>
-                <Plus size={18} color={colors.textPrimary} />
-              </TouchableOpacity>
+            <View style={[styles.sideButtons, { gap: moderateScale(10), flex: 1, minWidth: 0 }]}>
+              {showToolbar ? (
+                <>
+                  <TouchableOpacity
+                    style={[styles.iconButton, { backgroundColor: colors.border, borderRadius: moderateScale(16), padding: moderateScale(6), marginLeft: moderateScale(4) }]}
+                    onPress={() => setShowToolbar(false)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close formatting toolbar"
+                  >
+                    <X size={18} color={colors.textPrimary} />
+                  </TouchableOpacity>
+                  <FormattingToolbar
+                    compact
+                    colors={colors}
+                    formatState={formatState}
+                    onCommand={handleEditorCommand}
+                    onInsertMention={() => {
+                      editorRef.current?.insertText('@');
+                      setMentionQuery('');
+                      setMentionVisible(true);
+                    }}
+                    onLink={() => {
+                      setLinkUrl('https://');
+                      setLinkModalVisible(true);
+                    }}
+                  />
+                </>
+              ) : (
+                <>
+                  <TouchableOpacity style={[styles.iconButton, { backgroundColor: colors.border, borderRadius: moderateScale(16), padding: moderateScale(6), marginLeft: moderateScale(4) }]} onPress={handleAttach}>
+                    <Plus size={18} color={colors.textPrimary} />
+                  </TouchableOpacity>
 
-              <TouchableOpacity
-                style={styles.iconButton}
-                onPress={() => setShowToolbar((v) => !v)}
-              >
-                <CaseSensitive
-                  size={20}
-                  color={showToolbar ? colors.primary : colors.textSecondary}
-                />
-              </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.iconButton}
+                    onPress={() => setShowToolbar(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open formatting toolbar"
+                  >
+                    <CaseSensitive size={20} color={colors.textSecondary} />
+                  </TouchableOpacity>
 
-              <TouchableOpacity style={styles.iconButton} onPress={() => {
-                editorRef.current?.insertText('@');
-                setMentionQuery('');
-                setMentionVisible(true);
-              }}>
-                <AtSign size={20} color={colors.textSecondary} />
-              </TouchableOpacity>
+                  <TouchableOpacity style={styles.iconButton} onPress={() => {
+                    editorRef.current?.insertText('@');
+                    setMentionQuery('');
+                    setMentionVisible(true);
+                  }}>
+                    <AtSign size={20} color={colors.textSecondary} />
+                  </TouchableOpacity>
+                </>
+              )}
         
             </View>
 
@@ -1467,9 +1476,6 @@ const createStyles = (colors, insets) =>
       paddingHorizontal: moderateScale(4),
       minHeight: moderateScale(48),
       overflow: 'hidden',
-    },
-    inputContainerWithToolbar: {
-      minHeight: undefined,
     },
     composerRow: {
       flexDirection: 'row',

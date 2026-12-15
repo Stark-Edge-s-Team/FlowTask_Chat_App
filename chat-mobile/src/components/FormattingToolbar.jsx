@@ -31,6 +31,7 @@ const FormattingToolbar = memo(function FormattingToolbar({
   onCommand,
   onInsertMention,
   onLink,
+  compact = false,
 }) {
   const fire = (command, value = null) => {
     onCommand?.(command, value);
@@ -38,6 +39,7 @@ const FormattingToolbar = memo(function FormattingToolbar({
 
   const btn = (active) => [
     styles.button,
+    compact && styles.compactButton,
     {
       borderColor: colors.border,
       backgroundColor: active ? colors.primary : 'transparent',
@@ -50,6 +52,7 @@ const FormattingToolbar = memo(function FormattingToolbar({
     <View
       style={[
         styles.container,
+        compact && styles.compactContainer,
         {
           borderBottomColor: colors.border,
           backgroundColor: colors.inputBackground || colors.background,
@@ -59,7 +62,7 @@ const FormattingToolbar = memo(function FormattingToolbar({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, compact && styles.compactScrollContent]}
         keyboardShouldPersistTaps="always"
       >
         <TouchableOpacity
@@ -169,10 +172,21 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     paddingVertical: moderateScale(4),
   },
+  compactContainer: {
+    flex: 1,
+    width: undefined,
+    minWidth: 0,
+    borderBottomWidth: 0,
+    paddingVertical: 0,
+  },
   scrollContent: {
     paddingHorizontal: moderateScale(12),
     gap: 8,
     alignItems: 'center',
+  },
+  compactScrollContent: {
+    paddingHorizontal: 0,
+    gap: moderateScale(4),
   },
   button: {
     padding: moderateScale(8),
@@ -182,6 +196,11 @@ const styles = StyleSheet.create({
     height: scale(36),
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  compactButton: {
+    width: scale(32),
+    height: scale(32),
+    padding: moderateScale(6),
   },
   divider: {
     width: moderateScale(1),

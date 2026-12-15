@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
+  Animated,
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
+  Pressable,
   Modal,
   Platform,
   FlatList,
@@ -35,8 +37,13 @@ export default function MediaPickerSheet({
   const [sheetVisible, setSheetVisible] = useState(visible);
   const [isBusy, setIsBusy] = useState(false);
   const pendingAction = useRef(null), busy = useRef(false), mounted = useRef(true), generation = useRef(0);
+  const slideAnim = useRef(new Animated.Value(0)).current;
   const insets = useSafeAreaInsets();
   const trace = (action, stage) => logger.info('[MediaPicker]', { action, stage, platform: Platform.OS });
+  const closeSheet = () => {
+    setSheetVisible(false);
+    onClose?.();
+  };
 
   useEffect(() => {
     mounted.current = true;
@@ -46,6 +53,29 @@ export default function MediaPickerSheet({
   }, [contextId]);
 
   useEffect(() => { setSheetVisible(visible); }, [visible]);
+
+  useEffect(() => {
+    if (sheetVisible) {
+      slideAnim.setValue(0);
+      Animated.spring(slideAnim, {
+        toValue: 1,
+        useNativeDriver: true,
+        damping: 22,
+        stiffness: 220,
+      }).start();
+    } else {
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [sheetVisible, slideAnim]);
+
+  const translateY = slideAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [500, 0],
+  });
 
   const runPendingAction = async () => {
     const pending = pendingAction.current;
@@ -240,14 +270,23 @@ export default function MediaPickerSheet({
     <Modal
       visible={sheetVisible}
       transparent={true}
-      animationType="slide"
-      onRequestClose={onClose}
+      animationType="fade"
+      statusBarTranslucent={Platform.OS === 'android'}
+      onRequestClose={closeSheet}
       onDismiss={() => { void runPendingAction(); }}
     >
-      <View style={styles.overlay}>
-        <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onClose} />
-        
-        <View style={[styles.sheet, { backgroundColor: colors.background, paddingBottom: Math.max(verticalScale(24), insets.bottom + verticalScale(8)) }]}>
+      <Pressable style={styles.overlay} onPress={closeSheet} accessible={false}>
+        <Animated.View
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: colors.background,
+              paddingBottom: Math.max(verticalScale(24), insets.bottom + verticalScale(8)),
+              transform: [{ translateY }],
+            },
+          ]}
+        >
+          <Pressable onPress={(event) => event.stopPropagation()} accessible={false}>
           <View style={styles.dragHandleContainer}>
             <View style={[styles.dragHandle, { backgroundColor: colors.borderDark }]} />
           </View>
@@ -317,8 +356,9 @@ export default function MediaPickerSheet({
               onPress={() => dismissThenRun('recent files', onOpenRecentFiles)}
             />
           </View>
-        </View>
-      </View>
+          </Pressable>
+        </Animated.View>
+      </Pressable>
     </Modal>
   );
 }
@@ -333,9 +373,8 @@ const OptionRow = ({ icon: Icon, label, colors, onPress, disabled }) => (
 );
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.5)' },
-  sheet: { borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingBottom: verticalScale(24), maxHeight: '90%' },
+  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' },
+  sheet: { width: '100%', borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingBottom: verticalScale(24), maxHeight: '90%' },
   dragHandleContainer: { alignItems: 'center', paddingVertical: verticalScale(12) },
   dragHandle: { width: scale(40), height: verticalScale(4), borderRadius: moderateScale(2) },
   header: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: scale(16), marginBottom: verticalScale(12), alignItems: 'center' },
