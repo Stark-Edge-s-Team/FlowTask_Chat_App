@@ -3,6 +3,7 @@ import { useHuddleStore } from '../../stores/huddleStore';
 import { useHuddleUiStore } from '../../stores/huddleUiStore';
 import { useChannelStore } from '../../stores/channelStore';
 import './huddle.css';
+import { HuddleNotesText } from './HuddleNotesText';
 
 export default function HuddleSummary({ message }) {
   const meta = message?.huddleMeta || {};
@@ -25,7 +26,7 @@ export default function HuddleSummary({ message }) {
       <div style={{ margin: '12px 20px', padding: 16, border: '1px solid var(--border-primary)', borderRadius: 10 }}>
         <strong>Meeting notes</strong>
         <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', marginTop: 10 }}>
-          {meta.notes || 'No notes yet.'}
+          <HuddleNotesText text={meta.notes} emptyText="No notes yet." />
         </p>
       </div>
     );
@@ -127,7 +128,9 @@ export default function HuddleSummary({ message }) {
       {meta.notes && (
         <details style={{ marginTop: 8 }}>
           <summary style={{ cursor: 'pointer', fontSize: 13 }}>Meeting notes</summary>
-          <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', marginTop: 10 }}>{meta.notes}</p>
+          <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', marginTop: 10 }}>
+            <HuddleNotesText text={meta.notes} />
+          </p>
         </details>
       )}
     </div>

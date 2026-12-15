@@ -3,6 +3,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Phone, Video, Users } from 'lucide-react-native';
 import { useHuddleStore } from '../../../stores/huddleStore';
 import { useHuddleUiStore } from '../../../stores/huddleUiStore';
+import { HuddleNotesText } from './HuddleNotesText';
 
 export default function HuddleMessage({ message, colors, channelId, channelName }) {
   const [expanded, setExpanded] = useState(false);
@@ -25,7 +26,12 @@ export default function HuddleMessage({ message, colors, channelId, channelName 
     return (
       <View style={[styles.card, { borderColor: colors.border, backgroundColor: colors.card || colors.backgroundSecondary }]}>
         <Text style={[styles.title, { color: colors.textPrimary }]}>Meeting notes</Text>
-        <Text style={{ color: colors.textPrimary, marginTop: 8 }}>{meta.notes || 'No notes yet.'}</Text>
+        <HuddleNotesText
+          text={meta.notes}
+          emptyText="No notes yet."
+          textStyle={{ color: colors.textPrimary, marginTop: 8 }}
+          linkStyle={{ color: colors.primary || '#6366F1' }}
+        />
       </View>
     );
   }
@@ -160,7 +166,12 @@ export default function HuddleMessage({ message, colors, channelId, channelName 
         </Pressable>
       )}
       {expanded && (
-        <Text style={{ color: colors.textPrimary, marginTop: 8 }}>{meta.notes || 'No notes yet.'}</Text>
+        <HuddleNotesText
+          text={meta.notes}
+          emptyText="No notes yet."
+          textStyle={{ color: colors.textPrimary, marginTop: 8 }}
+          linkStyle={{ color: colors.primary || '#6366F1' }}
+        />
       )}
     </View>
   );

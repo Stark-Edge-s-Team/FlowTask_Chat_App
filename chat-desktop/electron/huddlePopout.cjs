@@ -13,7 +13,10 @@ function installHuddlePopout(parent,{BrowserWindow,ipcMain,icon,openExternal,sec
     if(disposed || details.frameName!=='taskchat-huddle' || details.url!=='about:blank')return;
     if(child){window.destroy();return;}
     child=window;window.setSkipTaskbar(false);security.allowWindow(window);capture.allowWindow(window);
-    window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+    window.webContents.setWindowOpenHandler(details=>{
+      if(/^https?:\/\//i.test(details.url))openExternal(details.url);
+      return {action:'deny'};
+    });
     window.webContents.on('will-navigate',(event,url)=>{if(url!=='about:blank')event.preventDefault();});
     window.once('closed',()=>{if(child===window)child=null;});
   };

@@ -48,6 +48,8 @@ import {
   Users,
   Sparkles,
   Phone,
+  Eye,
+  Pencil,
 } from 'lucide-react-native';
 
 import {
@@ -83,6 +85,7 @@ import * as Clipboard from 'expo-clipboard';
 import Toast from 'react-native-toast-message';
 import ENV from '../../../config/environment';
 import HuddleReactions from './HuddleReactions';
+import { HuddleNotesLinksBar, HuddleNotesText } from './HuddleNotesText';
 import ZoomableScreenShare from './ZoomableScreenShare';
 import KeyboardAwareContainer from '../../../components/common/KeyboardAwareContainer';
 import useKeyboardBottomInset from '../../../hooks/useKeyboardBottomInset';
@@ -142,6 +145,7 @@ export function SharedNotesModal({ session, state, visible, onClose }) {
   const [notes, setNotes] = useState({ value: state?.huddle?.notes || '', ready: false });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [previewNotes, setPreviewNotes] = useState(false);
   const [client, setClient] = useState(null);
   const savingRef = useRef(false);
   const caret = useRef({ start: 0, end: 0 });
@@ -152,6 +156,7 @@ export function SharedNotesModal({ session, state, visible, onClose }) {
 
   const handleClose = () => {
     Keyboard.dismiss();
+    setPreviewNotes(false);
     onClose?.();
   };
 
@@ -244,39 +249,70 @@ export function SharedNotesModal({ session, state, visible, onClose }) {
                 <FileText size={20} color="#818CF8" />
                 <Text style={styles.notesTitle}>Meeting Notes</Text>
               </View>
-              <Pressable onPress={handleClose} style={styles.iconCircleButtonSmall}>
-                <X size={18} color="#94A3B8" />
-              </Pressable>
+              <View style={styles.notesHeaderActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={previewNotes ? 'Edit notes' : 'Preview notes with clickable links'}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setPreviewNotes(!previewNotes);
+                  }}
+                  style={[styles.notesModeButton, previewNotes && styles.notesModeButtonActive]}
+                >
+                  {previewNotes ? <Pencil size={13} color="#FFFFFF" /> : <Eye size={13} color="#CBD5E1" />}
+                  <Text style={styles.notesModeButtonText}>{previewNotes ? 'Edit' : 'Preview'}</Text>
+                </Pressable>
+                <Pressable onPress={handleClose} style={styles.iconCircleButtonSmall}>
+                  <X size={18} color="#94A3B8" />
+                </Pressable>
+              </View>
             </View>
             <Text style={styles.notesSubtitle}>
               {typing.length ? `${typing.join(', ')} typing…` : 'Edits sync live for everyone in this call'}
             </Text>
-            <TextInput
-              accessibilityLabel="Meeting notes"
-              multiline
-              scrollEnabled
-              placeholder="Write meeting notes, action items, or decisions here..."
-              placeholderTextColor="#64748B"
-              editable={notes.ready}
-              value={notes.value}
-              selection={restoredSelection}
-              onSelectionChange={event => {
-                caret.current = event.nativeEvent.selection;
-              }}
-              onFocus={() => {
-                focused.current = true;
-              }}
-              onChangeText={text => {
-                setRestoredSelection(undefined);
-                client?.edit(text);
-              }}
-              onBlur={() => {
-                focused.current = false;
-                client?.stopTyping();
-              }}
-              maxLength={10000}
-              style={[styles.notesInput, { minHeight: keyboardVisible ? 68 : 140 }]}
-            />
+            {previewNotes ? (
+              <ScrollView
+                accessibilityLabel="Meeting notes preview"
+                style={[styles.notesPreviewBox, { minHeight: keyboardVisible ? 68 : 140 }]}
+              >
+                <HuddleNotesText
+                  text={notes.value}
+                  emptyText="No notes yet."
+                  textStyle={styles.notesPreviewText}
+                  linkStyle={styles.notesPreviewLink}
+                />
+              </ScrollView>
+            ) : (
+              <>
+                <TextInput
+                  accessibilityLabel="Meeting notes"
+                  multiline
+                  scrollEnabled
+                  placeholder="Write meeting notes, action items, or decisions here..."
+                  placeholderTextColor="#64748B"
+                  editable={notes.ready}
+                  value={notes.value}
+                  selection={restoredSelection}
+                  onSelectionChange={event => {
+                    caret.current = event.nativeEvent.selection;
+                  }}
+                  onFocus={() => {
+                    focused.current = true;
+                  }}
+                  onChangeText={text => {
+                    setRestoredSelection(undefined);
+                    client?.edit(text);
+                  }}
+                  onBlur={() => {
+                    focused.current = false;
+                    client?.stopTyping();
+                  }}
+                  maxLength={10000}
+                  style={[styles.notesInput, { minHeight: keyboardVisible ? 68 : 140 }]}
+                />
+                <HuddleNotesLinksBar text={notes.value} />
+              </>
+            )}
             {Boolean(error || notes.error || notes.pending) && (
               <Text style={styles.notesStatus}>{error || notes.error || (notes.pending ? 'Syncing…' : '')}</Text>
             )}
@@ -2297,6 +2333,50 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     flexShrink: 0,
+  },
+  notesHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  notesModeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#334155',
+    backgroundColor: '#1E293B',
+  },
+  notesModeButtonActive: {
+    borderColor: '#6366F1',
+    backgroundColor: '#4F46E5',
+  },
+  notesModeButtonText: {
+    color: '#E2E8F0',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  notesPreviewBox: {
+    backgroundColor: '#0F121C',
+    minHeight: 140,
+    maxHeight: 240,
+    flexShrink: 1,
+    borderWidth: 1,
+    borderColor: '#262D42',
+    borderRadius: 14,
+    padding: 14,
+  },
+  notesPreviewText: {
+    color: '#F8FAFC',
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  notesPreviewLink: {
+    color: '#818CF8',
+    textDecorationLine: 'underline',
   },
   notesTitle: {
     color: '#F8FAFC',
