@@ -115,17 +115,13 @@ function hasLiveVideoTrack(stream) {
 function Video({ stream, self = false, mirror, zOrder = 1, objectFit = 'cover', style }) {
   const RTCView = getNativeVideoView();
   const shouldMirror = typeof mirror === 'boolean' ? mirror : self;
-  // On Android, HuddleOverlay renders inside <Modal> (a separate Dialog window) where
-  // zOrder 0/1 SurfaceViews sit behind the opaque Dialog window; zOrder 2 (setZOrderOnTop)
-  // ensures both local preview and remote video render above the Dialog surface.
-  const resolvedZOrder = Platform.OS === 'android' ? Math.max(zOrder, 2) : zOrder;
   return stream && RTCView ? (
     <RTCView
       key={`${stream.id || stream.toURL()}-${self ? 'self' : 'remote'}`}
       streamURL={stream.toURL()}
       objectFit={objectFit}
       mirror={shouldMirror}
-      zOrder={resolvedZOrder}
+      zOrder={zOrder}
       style={style || { width: '100%', height: '100%' }}
     />
   ) : null;
@@ -797,6 +793,7 @@ export default function HuddleOverlay() {
         style={[
           styles.participantCard,
           cardStyle,
+          camera && { alignItems: 'stretch' },
           Platform.OS === 'android' && camera && { backgroundColor: 'transparent', overflow: 'visible' },
           isSpeaking && styles.participantCardSpeaking,
         ]}
@@ -804,7 +801,14 @@ export default function HuddleOverlay() {
         {/* Background / Video Feed / Avatar */}
         {camera ? (
           <View style={styles.videoFill} collapsable={false}>
-            <Video stream={camera} self={isSelf} mirror={mirrorVideo} zOrder={1} objectFit="cover" />
+            <Video
+              stream={camera}
+              self={isSelf}
+              mirror={mirrorVideo}
+              zOrder={1}
+              objectFit="cover"
+              style={{ flex: 1, width: '100%', height: '100%' }}
+            />
           </View>
         ) : (
           <View style={styles.avatarCenterWrap}>
@@ -1737,7 +1741,13 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   videoFill: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: '100%',
+    height: '100%',
     backgroundColor: 'transparent',
   },
   avatarCenterWrap: {
