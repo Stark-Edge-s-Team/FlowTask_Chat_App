@@ -4,7 +4,7 @@ import {HuddleAudioMixer} from "../features/huddle/services/audioMixer.service";
 import {SCREEN_ENCODING} from '../features/huddle/services/screenQuality.service';
 import {huddleLogger} from '../features/huddle/utils/huddle.logger';
 export class HuddleSfuController {
-  constructor({onUpdate,onLocalEnded=()=>{},onScreenStopped=()=>{},AudioMixer=HuddleAudioMixer}){this.audioMixer=new AudioMixer();this.update=onUpdate;this.onLocalEnded=onLocalEnded;this.onScreenStopped=onScreenStopped;this.epoch=0;this.mediaMode='sfu';this.consumers=new Map();this.consumerStreams=new WeakMap();this.stream=null;this.context=null;}
+  constructor({onUpdate,onLocalEnded=()=>{},onScreenStopped=()=>{},AudioMixer=HuddleAudioMixer}){this.audioMixer=new AudioMixer();this.update=onUpdate;this.onLocalEnded=onLocalEnded;this.onScreenStopped=onScreenStopped;this.epoch=0;this.mediaMode='sfu';this.consumers=new Map();this.consumerStreams=new WeakMap();this.stream=null;this.context=null;this.audioMuteQueue=Promise.resolve();}
   begin({stream,channelId,sessionId}){this.stop();this.stream=stream;this.context={channelId,sessionId};this.muted=false;for(const track of stream.getAudioTracks())track.onended=()=>{this.setMuted(true);this.onLocalEnded(channelId);};this.update({connection:'preparing',localMicrophoneStream:stream,error:null});}
   request(operation,data={}){const socket=this.socket;if(!socket?.connected)return Promise.reject(new Error('Media connection is unavailable'));return new Promise((resolve,reject)=>socket.timeout(8000).emit('media:request',{operation,data},(error,result)=>error?reject(new Error('Media request timed out')):result?.ok?resolve(result.data):reject(new Error(result?.error || 'Media request failed'))));}
   live(epoch){if(this.epoch!==epoch || !this.context)throw new Error('Media session changed');}
@@ -65,15 +65,20 @@ export class HuddleSfuController {
   }
   sync(state){if(!this.initialized)return;const own=state?.participants?.find(p=>p.id===this.context?.sessionId);if(!own?.audioReady || own.mediaId!==this.context.mediaId)this.pause();}
   receive(){}
-  setMuted(muted){this.muted=muted;this.stream?.getAudioTracks().forEach(t=>{t.enabled=!muted;});
+  setMuted(muted){
+    this.muted=Boolean(muted);
+    this.stream?.getAudioTracks().forEach(t=>{t.enabled=!this.muted;});
+    if(this.audioMixer.track)this.audioMixer.track.enabled=!this.muted;
     // Pause/resume the mediasoup producer (with zeroRtpOnPause) so no RTP audio
     // packets or comfort-noise frames are transmitted while muted.
-    if(this.audioProducer){
-      if(muted)this.audioProducer.pause();
-      else this.audioProducer.resume();
-      if(this.audioProducer.track)this.audioProducer.track.enabled=!muted;
+    const producer=this.audioProducer;
+    if(producer){
+      if(this.muted)producer.pause();
+      else producer.resume();
+      if(producer.track)producer.track.enabled=!this.muted;
     }
-    this.update({muted});}
+    this.update({muted:this.muted});
+  }
   async setMicrophone(stream){
     const epoch=this.epoch,track=stream.getAudioTracks()[0];track.enabled=!this.muted;
     const outgoing=await this.audioMixer.setSources(stream,this.screenStream);this.live(epoch);outgoing.enabled=!this.muted;let producer=this.audioProducer;
@@ -102,7 +107,7 @@ export class HuddleSfuController {
       if(stream){const producer=await this.send.produce({track:stream.getVideoTracks()[0],appData:{source:'screen'},encodings:[{...SCREEN_ENCODING}],codecOptions:{videoGoogleStartBitrate:2000},stopTracks:false});if(this.epoch!==epoch){producer.close();throw new Error('Media session changed');}this.screenProducer=producer;this.screenStream=stream;}
       this.update({localScreenStream:this.screenStream});
     } catch(error) {
-      if(this.epoch===epoch){this.audioMixer.stop();const microphone=this.stream?.getAudioTracks()[0];if(this.audioProducer && microphone)await this.audioProducer.replaceTrack({track:microphone}).catch(()=>{});else if(this.audioProducer){const old=this.audioProducer;this.audioProducer=null;old.close();await this.request('close-producer',{producerId:old.id}).catch(()=>{});}}
+      if(this.epoch===epoch){this.audioMixer.stop();const microphone=this.stream?.getAudioTracks()[0];if(this.audioProducer && microphone){microphone.enabled=!this.muted;await this.audioProducer.replaceTrack({track:microphone}).catch(()=>{});if(this.muted)this.audioProducer.pause();}else if(this.audioProducer){const old=this.audioProducer;this.audioProducer=null;old.close();await this.request('close-producer',{producerId:old.id}).catch(()=>{});}}
       throw error;
     } finally {releaseStream(previous);}
   }

@@ -150,7 +150,7 @@ async function beginHuddleAudio(channelId,session) {
 
 export function stopHuddleAudio() {
   audioEpoch++;starting=null;restarting=null;activeScreenShare=null;microphone.stopLocalStream({stopTracks:microphone.stream!==controller?.stream});stopNativeCallAudio();huddleLogger.debug('CLEANUP');clearTimeout(renewTimer);renewTimer=null;controller?.stop();
-  update({speaker:false,audioRoute:'earpiece',availableAudioRoutes:['earpiece','speaker'],deafened:false,playbackBlocked:false,invitation:null,withoutMicrophone:false,micBusy:false,cameraBusy:false,cameraFacing:'user',screenBusy:false,reconnectDeadline:null});
+  update({speaker:false,audioRoute:'earpiece',audioRouteType:'earpiece',audioDeviceName:null,availableAudioRoutes:['earpiece','speaker'],deafened:false,playbackBlocked:false,invitation:null,withoutMicrophone:false,micBusy:false,cameraBusy:false,cameraFacing:'user',screenBusy:false,reconnectDeadline:null});
 }
 
 export async function retryHuddleAudio() {
@@ -177,6 +177,8 @@ export async function retryHuddleAudio() {
 
 export async function toggleHuddleMute() {
   const session=useHuddleStore.getState().session;if(!session || useHuddleAudioStore.getState().micBusy)return;
+  if(starting?.sessionId===session.id){try{await starting.promise;}catch{return;}}
+  if(!controller?.context || controller.context.sessionId!==session.id)return;
   if(!controller?.stream?.getAudioTracks().some(track=>track.readyState!=='ended')) {
     const epoch=audioEpoch;let stream;update({micBusy:true,error:null});
     try {

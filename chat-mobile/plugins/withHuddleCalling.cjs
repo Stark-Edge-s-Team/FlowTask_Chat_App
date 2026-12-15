@@ -47,32 +47,7 @@ public final class HuddleCallService extends Service {
   @Override public IBinder onBind(Intent intent){return null;}
 }
 `;
-const moduleSource=`package com.taskchat.huddle;
-import android.content.Intent;
-import android.os.Build;
-import com.facebook.react.bridge.*;
-import com.facebook.react.modules.core.DeviceEventManagerModule;
-import java.lang.ref.WeakReference;
-
-public final class HuddleCallModule extends ReactContextBaseJavaModule {
-  static volatile boolean desiredActive=false;
-  private static WeakReference<ReactApplicationContext> context=new WeakReference<>(null);
-  public HuddleCallModule(ReactApplicationContext react){super(react);context=new WeakReference<>(react);}
-  @Override public String getName(){return "TaskChatHuddle";}
-  @ReactMethod public void start(boolean microphone,Promise promise){
-    try{desiredActive=true;Intent intent=new Intent(getReactApplicationContext(),HuddleCallService.class).putExtra("microphone",microphone);
-      if(Build.VERSION.SDK_INT>=26)getReactApplicationContext().startForegroundService(intent);else getReactApplicationContext().startService(intent);
-      promise.resolve(null);
-    }catch(Exception error){desiredActive=false;promise.reject("HUDDLE_BACKGROUND_UNAVAILABLE","Could not keep this Huddle active in the background.",error);}
-  }
-  @ReactMethod public void stop(){desiredActive=false;getReactApplicationContext().stopService(new Intent(getReactApplicationContext(),HuddleCallService.class));}
-  @ReactMethod public void addListener(String eventName){}
-  @ReactMethod public void removeListeners(double count){}
-  @Override public void invalidate(){stop();super.invalidate();}
-  static void pulse(){ReactApplicationContext react=context.get();if(react!=null && react.hasActiveReactInstance())react.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class).emit("taskchat:huddle-heartbeat",null);}
-  static void taskRemoved(){ReactApplicationContext react=context.get();if(react!=null && react.hasActiveReactInstance())react.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class).emit("taskchat:huddle-task-removed",null);}
-}
-`;
+const moduleSource=fs.readFileSync(path.join(__dirname,'..','android/app/src/main/java/com/taskchat/huddle/HuddleCallModule.java'),'utf8');
 const packageSource=`package com.taskchat.huddle;
 import com.facebook.react.ReactPackage;
 import com.facebook.react.bridge.*;

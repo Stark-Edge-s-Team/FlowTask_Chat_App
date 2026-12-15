@@ -1,6 +1,6 @@
 import {create} from 'zustand';
 export const useHuddleAudioStore=create(set=>({
-  connection:'idle',failedPeerIds:[],muted:false,deafened:false,speaker:false,audioRoute:'earpiece',availableAudioRoutes:['earpiece','speaker'],remoteStream:null,remoteAudioStreams:{},localMicrophoneStream:null,speakingSessions:{},error:null,notice:null,playbackBlocked:false,
+  connection:'idle',failedPeerIds:[],muted:false,deafened:false,speaker:false,audioRoute:'earpiece',audioRouteType:'earpiece',audioDeviceName:null,availableAudioRoutes:['earpiece','speaker'],remoteStream:null,remoteAudioStreams:{},localMicrophoneStream:null,speakingSessions:{},error:null,notice:null,playbackBlocked:false,
   inputDeviceId:'',outputDeviceId:'',startMuted:false,joinWithoutMicrophone:false,withoutMicrophone:false,
   localScreenStream:null,remoteScreenStream:null,remoteScreenStreams:{},screenBusy:false,
   invitation:null,

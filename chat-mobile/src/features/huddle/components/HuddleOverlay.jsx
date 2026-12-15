@@ -44,6 +44,7 @@ import {
   Check,
   RotateCcw,
   Headphones,
+  Bluetooth,
   X,
   Users,
   Sparkles,
@@ -545,6 +546,15 @@ export default function HuddleOverlay() {
     ? audio.availableAudioRoutes
     : ['earpiece', 'speaker'];
   const audioRoute = audio.audioRoute || (speaker ? 'speaker' : 'earpiece');
+  const audioRouteType = audio.audioRouteType || (audioRoute === 'headphone' ? 'wired' : audioRoute);
+  const audioDeviceName = audio.audioDeviceName || null;
+  const audioRouteLabel = audioRouteType === 'bluetooth'
+    ? (audioDeviceName || 'Bluetooth Audio')
+    : audioRouteType === 'wired' || audioRoute === 'headphone'
+    ? (audioDeviceName || 'Headphones')
+    : audioRoute === 'speaker'
+    ? 'Speaker'
+    : 'Earpiece';
   const [screenFullscreen, setScreenFullscreen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [addPeopleOpen, setAddPeopleOpen] = useState(false);
@@ -1231,15 +1241,21 @@ export default function HuddleOverlay() {
                       <Text style={styles.dockLabel}>Video</Text>
                     </View>
 
-                    {/* Audio Output Toggle (Ear / Speaker / Headphone) */}
+                    {/* Audio Output Toggle (Earpiece / Speaker / Headphones / Bluetooth) */}
                     <View style={styles.dockItem}>
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={`Audio output: ${audioRoute}`}
+                        accessibilityLabel={`Audio output: ${audioRouteLabel}`}
                         onPress={() => {
                           const idx = availableAudioRoutes.indexOf(audioRoute);
                           const nextRoute = availableAudioRoutes[(idx + 1) % availableAudioRoutes.length];
-                          audio.update({ audioRoute: nextRoute, speaker: nextRoute === 'speaker' });
+                          audio.update({
+                            audioRoute: nextRoute,
+                            audioRouteType: nextRoute === 'headphone'
+                              ? (audioRouteType === 'bluetooth' ? 'bluetooth' : 'wired')
+                              : nextRoute,
+                            speaker: nextRoute === 'speaker',
+                          });
                           setHuddleAudioRoute(nextRoute);
                         }}
                         style={[
@@ -1251,20 +1267,18 @@ export default function HuddleOverlay() {
                             : styles.dockBtnDark,
                         ]}
                       >
-                        {audioRoute === 'headphone' ? (
+                        {audioRouteType === 'bluetooth' ? (
+                          <Bluetooth size={22} color="#10B981" />
+                        ) : audioRoute === 'headphone' ? (
                           <Headphones size={22} color="#10B981" />
                         ) : audioRoute === 'speaker' ? (
                           <Volume2 size={22} color="#38BDF8" />
                         ) : (
-                          <VolumeX size={22} color="#94A3B8" />
+                          <Phone size={20} color="#94A3B8" />
                         )}
                       </Pressable>
-                      <Text style={styles.dockLabel}>
-                        {audioRoute === 'headphone'
-                          ? 'Headphone'
-                          : audioRoute === 'speaker'
-                          ? 'Speaker'
-                          : 'Ear'}
+                      <Text style={styles.dockLabel} numberOfLines={1} ellipsizeMode="tail">
+                        {audioRouteLabel}
                       </Text>
                     </View>
 
@@ -2054,6 +2068,7 @@ const styles = StyleSheet.create({
   dockItem: {
     alignItems: 'center',
     gap: 4,
+    maxWidth: 72,
   },
   dockCircleBtn: {
     width: 50,

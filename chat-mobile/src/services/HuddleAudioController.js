@@ -55,7 +55,7 @@ export class HuddleAudioController {
 
   createPeer(own,remote) {
     const pc=new this.PeerConnection(this.config);
-    const peer={id:remote.id,mediaId:remote.mediaId,pc,remoteSources:new Map(),polite:own.id>remote.id,makingOffer:false,ignoreOffer:false,settingAnswer:false,candidates:[],inbound:Promise.resolve(),outbound:Promise.resolve(),restarts:0};
+    const peer={id:remote.id,mediaId:remote.mediaId,pc,remoteSources:new Map(),polite:own.id>remote.id,makingOffer:false,ignoreOffer:false,settingAnswer:false,candidates:[],inbound:Promise.resolve(),outbound:Promise.resolve(),audioSync:Promise.resolve(),restarts:0};
     huddleLogger.debug('PEER_CREATED',{participantId:peer.id});
     this.peers.set(peer.id,peer);this.update({connection:'connecting',error:null});
     pc.ontrack=event=>{
@@ -113,9 +113,9 @@ export class HuddleAudioController {
     // added transceivers are not associated with the incoming offer by JSEP.
     if(!peer.polite) {
       const audioTrack=this.audioMixer.track || this.stream.getAudioTracks()[0];
-      if(audioTrack)peer.audioSender=pc.addTrack(audioTrack,this.stream);
+      if(audioTrack && !this.muted)peer.audioSender=pc.addTrack(audioTrack,this.stream);
       else peer.audioSender=pc.addTransceiver('audio',{direction:'sendrecv'}).sender;
-      if(this.muted && peer.audioSender?.track)peer.audioSender.replaceTrack?.(null)?.catch?.(()=>{});
+      if(this.muted && peer.audioSender?.track)this.syncPeerAudioSender(peer).catch(()=>{});
       const cameraTrack=this.cameraStream?.getVideoTracks?.().find(t=>t.readyState!=='ended');
       peer.cameraTransceiver=cameraTrack
         ?pc.addTransceiver(cameraTrack,{direction:'sendrecv',streams:[this.cameraStream]})
@@ -149,15 +149,18 @@ export class HuddleAudioController {
     // two distinct camera/screen slots. Configure them before creating an answer.
     const slots=(peer.pc.getTransceivers?.() || []).filter(item=>item.mid!=null);
     const named=source=>slots.find(slot=>peer.remoteSources.get(slot.mid)===source);
-    const audio=peer.remoteSources.size?named('microphone'):slots.find(item=>item.receiver.track.kind==='audio');
+    const audio=(peer.remoteSources.size?named('microphone'):null) || slots.find(item=>item.receiver.track.kind==='audio');
     const [camera,screen]=peer.remoteSources.size?[named('camera'),named('screen')]:this.negotiatedVideoSlots(peer);
     peer.audioSender=audio?.sender;peer.cameraTransceiver=camera;peer.screenSender=screen?.sender;
-    const outgoingAudio=this.muted?null:(this.audioMixer.track || this.stream?.getAudioTracks()[0] || null);
-    const replacements=[[audio,outgoingAudio],[camera,this.cameraStream?.getVideoTracks()[0]],[screen,this.screenStream?.getVideoTracks()[0]]];
-    await Promise.all(replacements.filter(([slot])=>slot).map(async([slot,track])=>{
-      await this.setTransceiverSendRecv(peer,slot);
-      return slot.sender.replaceTrack(track || null);
-    }));
+    const replacements=[[camera,this.cameraStream?.getVideoTracks()[0]],[screen,this.screenStream?.getVideoTracks()[0]]];
+    if(audio)await this.setTransceiverSendRecv(peer,audio);
+    await Promise.all([
+      audio?this.syncPeerAudioSender(peer):Promise.resolve(),
+      ...replacements.filter(([slot])=>slot).map(async([slot,track])=>{
+        await this.setTransceiverSendRecv(peer,slot);
+        return slot.sender.replaceTrack(track || null);
+      }),
+    ]);
     configureScreenSender(peer.screenSender).catch(error=>huddleLogger.debug('SCREEN_QUALITY_UNAVAILABLE',{message:error.message}));
   }
 
@@ -235,19 +238,56 @@ export class HuddleAudioController {
     await peer.pc.addIceCandidate(candidate);
   }
 
+  outgoingAudioTrack() {
+    if(this.muted)return null;
+    const track=this.audioMixer.track || this.stream?.getAudioTracks()[0] || null;
+    if(track)track.enabled=true;
+    return track;
+  }
+
+  syncPeerAudioSender(peer) {
+    if(!peer || peer.failed)return Promise.resolve();
+    if(peer.audioSyncing){peer.audioSyncPending=true;return peer.audioSync || Promise.resolve();}
+    const run=async()=>{
+      peer.audioSyncing=true;
+      try {
+        do {
+          peer.audioSyncPending=false;
+          if(peer.failed || (this.peers.has(peer.id) && !this.isCurrent(peer)))return;
+          const senders=new Set();
+          if(peer.audioSender)senders.add(peer.audioSender);
+          for(const sender of peer.pc?.getSenders?.() || []){
+            if(sender?.track?.kind==='audio')senders.add(sender);
+          }
+          if(!senders.size)return;
+          const targetMuted=this.muted;
+          const outgoing=this.outgoingAudioTrack();
+          await Promise.all([...senders].map(async sender=>{
+            if(targetMuted && sender.track)sender.track.enabled=false;
+            await sender.replaceTrack?.(outgoing);
+          }));
+          if(this.muted!==targetMuted)peer.audioSyncPending=true;
+        } while(peer.audioSyncPending && !peer.failed && (!this.peers.has(peer.id) || this.isCurrent(peer)));
+      } finally {
+        peer.audioSyncing=false;
+      }
+    };
+    peer.audioSync=run();
+    return peer.audioSync;
+  }
+
   setMuted(muted) {
-    this.muted=muted;
-    this.stream?.getAudioTracks().forEach(track=>{track.enabled=!muted;});
-    const outgoing=muted?null:(this.audioMixer.track || this.stream?.getAudioTracks()[0] || null);
-    if(outgoing)outgoing.enabled=true;
+    this.muted=Boolean(muted);
+    this.stream?.getAudioTracks().forEach(track=>{track.enabled=!this.muted;});
+    if(this.audioMixer.track)this.audioMixer.track.enabled=!this.muted;
     // Detach the sender track on mute so WebRTC stops sending RTP/comfort-noise
     // frames on mobile, and reattach it on unmute without renegotiation.
     for(const peer of this.peers.values()) {
-      if(peer.failed || !peer.audioSender)continue;
-      if(peer.audioSender.track)peer.audioSender.track.enabled=!muted;
-      peer.audioSender.replaceTrack?.(outgoing)?.catch?.(()=>{});
+      if(peer.failed)continue;
+      if(peer.audioSender?.track)peer.audioSender.track.enabled=!this.muted;
+      this.syncPeerAudioSender(peer).catch(()=>{});
     }
-    this.update({muted});
+    this.update({muted:this.muted});
   }
 
   async setMicrophone(stream) {
@@ -256,11 +296,12 @@ export class HuddleAudioController {
     track.enabled=!this.muted;
     const outgoing=await this.audioMixer.setSources(stream,this.screenStream);
     if(this.context!==context || !context)throw new Error('Media session changed');
-    outgoing.enabled=!this.muted;
-    await Promise.all([...this.peers.values()].filter(peer=>!peer.failed).map(peer=>peer.audioSender?.replaceTrack(this.muted?null:outgoing)));
+    if(outgoing)outgoing.enabled=!this.muted;
+    const old=this.stream;this.stream=stream;
+    await Promise.all([...this.peers.values()].filter(peer=>!peer.failed).map(peer=>this.syncPeerAudioSender(peer)));
     if(this.context!==context || !context)throw new Error('Media session changed');
     track.enabled=!this.muted;
-    const old=this.stream;this.stream=stream;this.update({localMicrophoneStream:stream});
+    this.update({localMicrophoneStream:stream});
     const channelId=this.context?.channelId;track.onended=()=>{this.setMuted(true);this.onLocalEnded(channelId);};
     releaseStream(old);
   }
@@ -299,7 +340,7 @@ export class HuddleAudioController {
         peer.screenSender?.replaceTrack(stream?.getVideoTracks()[0] || null),peer.audioSender?.replaceTrack(this.muted?null:outgoing)]));
       if(stream)await Promise.all([...this.peers.values()].filter(peer=>!peer.failed).map(peer=>configureScreenSender(peer.screenSender).catch(error=>huddleLogger.debug('SCREEN_QUALITY_UNAVAILABLE',{message:error.message}))));
     } catch(error) {
-      if(this.context===context){const restored=await this.audioMixer.setSources(this.stream,old).catch(()=>this.stream?.getAudioTracks()[0] || null);await Promise.allSettled([...this.peers.values()].flatMap(peer=>[peer.audioSender?.replaceTrack(restored),peer.screenSender?.replaceTrack(old?.getVideoTracks()[0] || null)]));}
+      if(this.context===context){await this.audioMixer.setSources(this.stream,old).catch(()=>null);await Promise.allSettled([...this.peers.values()].flatMap(peer=>[this.syncPeerAudioSender(peer),peer.screenSender?.replaceTrack(old?.getVideoTracks()[0] || null)]));}
       throw error;
     }
     if(this.context!==context || !context)throw new Error('Media session changed');
