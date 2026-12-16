@@ -19,6 +19,7 @@ import { createCorsOptions } from './config/cors.js';
 import { connectDatabase, disconnectDatabase, isDatabaseConnected, getDatabaseHealth, stopHealthCheck } from './config/database.js';
 import logger from './utils/logger.js';
 import { errorHandler, NotFoundError } from './middleware/errorHandler.js';
+import { initializeRateLimiters } from './middleware/rateLimiter.js';
 import { initializeSocket, getConnectionCount, cleanupSocketResources } from './sockets/socketManager.js';
 
 // ─── Route Imports ───────────────────────────────────────────────────────────
@@ -254,6 +255,7 @@ async function startServer() {
     if (!isDatabaseConnected()) throw new Error('MongoDB is not ready; startup was stopped before database queries.');
     // Shared Huddle presence and the Socket.IO adapter need initialized clients.
     await redisManager.init();
+    await initializeRateLimiters(redisManager.getSharedClient());
     await cache.initialize();
     // The partial unique index is required even when production autoIndex is off.
     await initializeHuddles().catch(error=>logger.warn('Huddles disabled for this server process',{code:error.code}));

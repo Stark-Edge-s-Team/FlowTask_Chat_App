@@ -1,48 +1,31 @@
 import rateLimit from 'express-rate-limit';
+import { Command } from 'ioredis';
+import { RedisStore } from 'rate-limit-redis';
 import { RateLimitError } from './errorHandler.js';
 import env from '../config/environment.js';
 import logger from '../utils/logger.js';
 
-// Single shared Redis store constructor (created asynchronously once)
-let _redisStoreConstructor = null;
-let _redisInitPromise = null;
-
-async function initRedisStoreOnce() {
-  if (!env.REDIS_URL) return;
-  if (_redisInitPromise) return _redisInitPromise;
-
-  _redisInitPromise = (async () => {
-    try {
-      const { RedisStore } = await import('rate-limit-redis');
-      const { default: redisManager } = await import('../config/redisManager.js');
-      const client = redisManager.getSharedClient();
-      if (!client) throw new Error('Shared Redis client not available');
-
-      _redisStoreConstructor = (prefix) =>
-        new RedisStore({
-          sendCommand: (...args) => client.call(...args),
-          prefix: `rl:${prefix}:`,
-          resetExpiryOnChange: false,
-        });
-      logger.info('Rate limiter Redis store initialized with shared client');
-    } catch (err) {
-      logger.warn('Redis rate-limit store unavailable, using in-memory', { error: err.message });
-      _redisStoreConstructor = null;
-    }
-  })();
-
-  return _redisInitPromise;
-}
+const redisLimiters = [];
+const REDIS_COMMAND_TIMEOUT_MS = 1500;
 
 /**
- * Rate limiter factory.
- * Creates the `express-rate-limit` instance at initialization (synchronously)
- * and, if Redis is configured, attempts to initialize a Redis-backed store
- * asynchronously and swap the limiter when ready.
- *
- * This avoids creating the limiter inside a request handler (which triggers
- * express-rate-limit validation errors).
+ * Routes register their limiters during import. Connect the stores after the
+ * shared Redis client is ready and before the server accepts requests.
  */
+export async function initializeRateLimiters(client) {
+  if (!env.REDIS_URL) return;
+  if (client?.status !== 'ready') {
+    logger.warn('Redis rate-limit store unavailable, using in-memory');
+    return;
+  }
+
+  const results = await Promise.allSettled(redisLimiters.map(activate => activate(client)));
+  const redisCount = results.filter(result => result.status === 'fulfilled').length;
+  const memoryCount = results.length - redisCount;
+  if (memoryCount) logger.warn('Some rate limiters are using in-memory stores', { redisCount, memoryCount });
+  else logger.info('Rate limiters using Redis shared client', { redisCount });
+}
+
 export function createRateLimiter({ windowMs, max, prefix = 'default' }) {
   const baseOptions = {
     windowMs,
@@ -55,28 +38,32 @@ export function createRateLimiter({ windowMs, max, prefix = 'default' }) {
     },
   };
 
-  // Create an in-memory limiter synchronously at initialization.
-  let limiter = rateLimit(baseOptions);
+  const memoryLimiter = rateLimit(baseOptions);
+  let distributedLimiter;
+  let redisClient;
 
-  // If Redis is configured, initialize it asynchronously and replace the limiter
-  // with a Redis-backed one once ready. This is done outside of request handling.
-  if (env.REDIS_URL) {
-    (async () => {
-      try {
-        await initRedisStoreOnce();
-        if (_redisStoreConstructor) {
-          const store = _redisStoreConstructor(prefix, windowMs);
-          limiter = rateLimit({ ...baseOptions, store });
-          logger.info(`Rate limiter using Redis store for prefix ${prefix}`);
-        }
-      } catch (err) {
-        logger.warn('Failed to initialize Redis rate limiter', { prefix, error: err.message });
-      }
-    })();
-  }
+  redisLimiters.push(async client => {
+    const store = new RedisStore({
+      prefix: `rl:${prefix}:`,
+      sendCommand: (name, ...args) => {
+        if (client.status !== 'ready') throw new Error('Rate-limit Redis connection is unavailable');
+        const command = new Command(name, args, { replyEncoding: 'utf8' });
+        command.setTimeout(REDIS_COMMAND_TIMEOUT_MS);
+        return client.sendCommand(command);
+      },
+    });
+    await Promise.all([store.incrementScriptSha, store.getScriptSha]);
+    distributedLimiter = rateLimit({ ...baseOptions, store });
+    redisClient = client;
+  });
 
-  // Return middleware that delegates to the (possibly swapped) limiter.
-  return (req, res, next) => limiter(req, res, next);
+  return (req, res, next) => {
+    if (redisClient?.status !== 'ready') return memoryLimiter(req, res, next);
+    return distributedLimiter(req, res, error => {
+      if (!error || error instanceof RateLimitError) return next(error);
+      return memoryLimiter(req, res, next);
+    });
+  };
 }
 
 // ─── Pre-built Auth Rate Limiters ────────────────────────────────────────────
