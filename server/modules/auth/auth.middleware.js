@@ -141,104 +141,53 @@ export function authorize(...roles) {
  * Middleware to verify the user is a member of the requested channel.
  * Expects channelId in req.params.channelId or req.params.id.
  */
+export async function findAccessibleChannel({ channelId, workspaceId, user, membership }) {
+  if (!workspaceId) throw new ForbiddenError('Workspace context is required');
+  if (!channelId) throw new ForbiddenError('Channel ID required');
+  const { default: channelRepository } = await import('../channels/channel.repository.js');
+  const { default: ChannelMember } = await import('../channels/ChannelMember.model.js');
+  const channel = await channelRepository.findById(channelId, { workspaceId });
+  if (!channel) throw new ForbiddenError('Channel not found');
+
+  if (isReportingChannel(channel)) {
+    if (await canAccessReportingChannel(channel, user._id, workspaceId)) return channel;
+    throw new ForbiddenError('Reporting channel access denied');
+  }
+
+  const { canAccessFlowTaskProjectChannel, isFlowTaskProjectChannel } =
+    await import('../flowtask/projectAccess.service.js');
+  if (isFlowTaskProjectChannel(channel)) {
+    if (await canAccessFlowTaskProjectChannel(channel, user._id, workspaceId, membership)) return channel;
+    throw new ForbiddenError('Not authorized for this FlowTask project');
+  }
+
+  if (isRecipientChannel(channel)) {
+    if (hasRecipientMembership(channel, user._id) || await ChannelMember.isMember(channelId, user._id)) return channel;
+    throw new ForbiddenError('Not a participant of this conversation');
+  }
+
+  const isPrivate = channel.visibility === 'private' || channel.type === 'private';
+  if (!isPrivate && ['admin', 'owner'].includes(membership?.role)) return channel;
+  if (channel.visibility === 'public' && !['dm', 'project'].includes(channel.type) && channel.flowTaskRef?.entityType !== 'board') return channel;
+  if (channel.hasMember(user._id)) return channel;
+
+  if (channel.type === 'dm') {
+    const participant = channel.dmParticipants?.some(id => String(id) === String(user._id) || String(id) === user.flowTaskUserId);
+    if (participant) return channel;
+    throw new ForbiddenError('Not a participant of this DM channel');
+  }
+
+  if (await ChannelMember.isMember(channelId, user._id)) return channel;
+  throw new ForbiddenError('Not a member of this channel');
+}
+
 export function requireChannelAccess() {
-  return async (req, res, next) => {
+  return async (req, _res, next) => {
     try {
-      if (!req.workspaceId) {
-        return next(new ForbiddenError('Workspace context is required'));
-      }
-
-      const channelId = req.params.channelId || req.params.id;
-      if (!channelId) {
-        return next(new ForbiddenError('Channel ID required'));
-      }
-
-      // Import here to avoid circular dependency
-      const { default: channelRepository } = await import('../channels/channel.repository.js');
-      const { default: ChannelMember } = await import('../channels/ChannelMember.model.js');
-
-      const channel = await channelRepository.findById(channelId, {
-        workspaceId: req.workspaceId,
+      req.channel = await findAccessibleChannel({
+        channelId: req.params.channelId || req.params.id,
+        workspaceId: req.workspaceId, user: req.user, membership: req.membership,
       });
-      if (!channel) {
-        return next(new ForbiddenError('Channel not found'));
-      }
-
-      if (isReportingChannel(channel)) {
-        if (!await canAccessReportingChannel(channel, req.user._id, req.workspaceId)) return next(new ForbiddenError('Reporting channel access denied'));
-        req.channel = channel;
-        return next();
-      }
-
-      const { canAccessFlowTaskProjectChannel, isFlowTaskProjectChannel } =
-        await import('../flowtask/projectAccess.service.js');
-
-      if (isFlowTaskProjectChannel(channel)) {
-        const allowed = await canAccessFlowTaskProjectChannel(
-          channel,
-          req.user._id,
-          req.workspaceId,
-          req.membership,
-        );
-        if (!allowed) return next(new ForbiddenError('Not authorized for this FlowTask project'));
-        req.channel = channel;
-        return next();
-      }
-
-      if (isRecipientChannel(channel)) {
-        const allowed = hasRecipientMembership(channel, req.user._id)
-          || await ChannelMember.isMember(channelId, req.user._id);
-        if (!allowed) return next(new ForbiddenError('Not a participant of this conversation'));
-        req.channel = channel;
-        return next();
-      }
-
-      const isFlowTaskProject = isFlowTaskProjectChannel(channel);
-      const isCustomPrivate = (channel.visibility === 'private' || channel.type === 'private') && !isFlowTaskProject;
-
-      // Chat workspace admins and owners can access non-DM, non-private workspace channels.
-      if (!isCustomPrivate && (req.membership?.role === 'admin' || req.membership?.role === 'owner')) {
-        req.channel = channel;
-        return next();
-      }
-
-      // Public non-DM channels are accessible to all workspace members
-      if (
-        channel.visibility === 'public' &&
-        channel.type !== 'dm' &&
-        channel.type !== 'project' &&
-        channel.flowTaskRef?.entityType !== 'board'
-      ) {
-        req.channel = channel;
-        return next();
-      }
-
-      const isEmbeddedMember = channel.hasMember(req.user._id);
-
-      // DM channels: must be participant
-      if (channel.type === 'dm') {
-        const userIdStr = req.user._id.toString();
-        const flowTaskId = req.user.flowTaskUserId;
-        const isParticipant = channel.dmParticipants?.some(
-          (id) => id.toString() === userIdStr || id.toString() === flowTaskId
-        );
-        if (!isEmbeddedMember && !isParticipant) {
-          return next(new ForbiddenError('Not a participant of this DM channel'));
-        }
-        req.channel = channel;
-        return next();
-      }
-
-      // Other private channels: require membership
-      const isPersistedMember = isEmbeddedMember
-        ? true
-        : await ChannelMember.isMember(channelId, req.user._id);
-
-      if (!isPersistedMember) {
-        return next(new ForbiddenError('Not a member of this channel'));
-      }
-
-      req.channel = channel;
       next();
     } catch (error) {
       next(error);

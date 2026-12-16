@@ -22,7 +22,7 @@ class MessageRepository {
    * @param {object} data
    * @returns {Promise<Message>}
    */
-  async create(data, { preloadedAuthor = null } = {}) {
+  async create(data, { preloadedAuthor = null, session } = {}) {
     if (data.clientMessageId) {
       const existing = await Message.findOne({ clientMessageId: data.clientMessageId });
       if (existing) {
@@ -36,7 +36,7 @@ class MessageRepository {
     }
     const encryptedData = encryptMessageData(data, data.workspaceId);
     const message = new Message(encryptedData);
-    await message.save();
+    await message.save({ session });
     if (preloadedAuthor && !data.activityMeta?.actorId && !data.activityMeta?.targetUserId) {
       const plain = message.toObject();
       plain.authorId = {

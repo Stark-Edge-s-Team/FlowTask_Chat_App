@@ -1,6 +1,8 @@
 import logger from '../utils/logger.js';
 import env from '../config/environment.js';
 
+const REDIS_CACHE_PREFIX = 'chatapp:cache:';
+
 /**
  * Cache Service — abstract cache with Redis (optional) and in-memory LRU fallback.
  *
@@ -72,7 +74,7 @@ class RedisCacheWrapper {
   }
 
   async get(key) {
-    const raw = await this.client.get(key);
+    const raw = await this.client.get(`${REDIS_CACHE_PREFIX}${key}`);
     if (!raw) return null;
     try {
       return JSON.parse(raw);
@@ -84,30 +86,30 @@ class RedisCacheWrapper {
   async set(key, value, ttlSeconds = 300) {
     const serialized = JSON.stringify(value);
     if (ttlSeconds > 0) {
-      await this.client.setex(key, ttlSeconds, serialized);
+      await this.client.setex(`${REDIS_CACHE_PREFIX}${key}`, ttlSeconds, serialized);
     } else {
-      await this.client.set(key, serialized);
+      await this.client.set(`${REDIS_CACHE_PREFIX}${key}`, serialized);
     }
   }
 
   async del(key) {
-    await this.client.del(key);
+    await this.client.del(`${REDIS_CACHE_PREFIX}${key}`);
   }
 
   async delPattern(pattern) {
     // Use SCAN instead of KEYS to avoid blocking Redis
     let cursor = '0';
     do {
-      const [nextCursor, keys] = await this.client.scan(cursor, 'MATCH', pattern, 'COUNT', 100);
-      cursor = nextCursor;
-      if (keys.length > 0) {
-        await this.client.del(...keys);
+      const [nextCursor, keys] = await this.client.scan(cursor, 'MATCH', `${REDIS_CACHE_PREFIX}${pattern}`, 'COUNT', 100);
+      cursor = String(nextCursor);
+      for (let offset = 0; offset < keys.length; offset += 100) {
+        await this.client.del(...keys.slice(offset, offset + 100));
       }
     } while (cursor !== '0');
   }
 
   async flush() {
-    await this.client.flushdb();
+    await this.delPattern('*');
   }
 }
 

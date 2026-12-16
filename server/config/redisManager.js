@@ -101,19 +101,19 @@ class RedisManager {
    */
   async closeAll() {
     logger.info('Closing singleton Redis clients...');
-    const promises = [];
-    
-    if (this.sharedClient) {
-      promises.push(this.sharedClient.quit().catch(() => {}));
-      this.sharedClient = null;
+    const clients = [this.sharedClient, this.subClient].filter(Boolean);
+    this.sharedClient = null;
+    this.subClient = null;
+    let timer;
+    try {
+      await Promise.race([
+        Promise.allSettled(clients.filter(client => client.status === 'ready').map(client => client.quit())),
+        new Promise(resolve => { timer = setTimeout(resolve, 2000); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      clients.forEach(client => client.disconnect());
     }
-    
-    if (this.subClient) {
-      promises.push(this.subClient.quit().catch(() => {}));
-      this.subClient = null;
-    }
-
-    await Promise.all(promises);
     this.isInitialized = false;
     logger.info('Singleton Redis clients closed successfully');
   }

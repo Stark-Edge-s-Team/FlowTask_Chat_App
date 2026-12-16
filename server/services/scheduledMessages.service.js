@@ -1,185 +1,146 @@
+import { randomUUID } from 'node:crypto';
 import ScheduledMessage from '../modules/messages/ScheduledMessage.model.js';
 import messageService from '../modules/messages/message.service.js';
 import { emitToUser } from '../sockets/socketManager.js';
 import { SOCKET_EVENTS } from '../config/constants.js';
 import { registerQueue, addJob } from './jobQueue.service.js';
-import env from '../config/environment.js';
+import redisManager from '../config/redisManager.js';
 import logger from '../utils/logger.js';
 
-/**
- * Scheduled Message Processor — BullMQ-backed with interval fallback.
- *
- * If Redis is available, uses BullMQ delayed jobs for precise scheduling.
- * Otherwise, falls back to 30-second polling interval.
- *
- * Safe for multi-instance: uses findOneAndUpdate with status CAS
- * to prevent duplicate sends.
- */
-
-let intervalHandle = null;
-const POLL_INTERVAL_MS = 2000; // 2 seconds
 const QUEUE_NAME = 'scheduled-messages';
-let bullMQEnabled = false;
+const DELIVERY_LEASE_MS = 5 * 60 * 1000;
+const REDIS_POLL_MS = 30000;
+const FALLBACK_POLL_MS = 2000;
+let stopPolling;
 
-/**
- * Process a single scheduled message (BullMQ job handler or poll handler).
- */
-async function processScheduledMessage(scheduled) {
+export async function deliverScheduledMessage({ id, workspaceId, authorId }) {
+  const claim = randomUUID();
+  const scheduled = await ScheduledMessage.claimDelivery({
+    id, workspaceId, authorId, claim,
+    leaseUntil: new Date(Date.now() + DELIVERY_LEASE_MS),
+  });
+  if (!scheduled) return null;
+
+  let message;
   try {
-    // CAS: atomically claim this message
-    const claimed = await ScheduledMessage.findOneAndUpdate(
-      { _id: scheduled._id, status: 'pending' },
-      { $set: { status: 'processing' } },
-      { new: true },
-    );
-    if (!claimed) return; // Another instance claimed it
-
-    const message = await messageService.sendMessage({
+    message = await messageService.sendMessage({
       channelId: scheduled.channelId,
       authorId: scheduled.authorId,
       content: scheduled.content,
       htmlContent: scheduled.htmlContent,
       threadId: scheduled.threadId,
       workspaceId: scheduled.workspaceId,
-      attachments: (scheduled.attachments || []).map(att => ({
-        ...att.toObject(),
-        originalName: att.fileName || 'attachment',
+      attachments: scheduled.attachments.map(attachment => ({
+        ...attachment.toObject(),
+        originalName: attachment.fileName || 'attachment',
         source: 'chat_upload',
       })),
-      fileReferences: (scheduled.attachments || []).map(att => att.fileId).filter(Boolean),
-      mentions: (scheduled.mentions || []).map((m) => ({
-        userId: m.targetId,
-        username: m.name,
-        type: m.type,
+      fileReferences: scheduled.attachments.map(attachment => attachment.fileId).filter(Boolean),
+      mentions: scheduled.mentions.map(mention => ({
+        userId: mention.targetId, username: mention.name, type: mention.type,
       })),
-    });
-
-    await ScheduledMessage.markSent(scheduled._id, message._id);
-
-    // Notify the author that scheduled message was sent
-    emitToUser(scheduled.authorId.toString(), SOCKET_EVENTS.SCHEDULED_MESSAGE_SENT, {
-      scheduledMessageId: scheduled._id.toString(),
-      message,
-      channelId: scheduled.channelId.toString(),
-      workspaceId: scheduled.workspaceId.toString(),
-    }, scheduled.workspaceId.toString());
-
-    logger.info('Scheduled message sent', { scheduledId: scheduled._id, messageId: message._id });
-  } catch (err) {
-    await ScheduledMessage.markFailed(scheduled._id, err.message);
-
-    emitToUser(scheduled.authorId.toString(), SOCKET_EVENTS.SCHEDULED_MESSAGE_FAILED, {
-      scheduledMessageId: scheduled._id.toString(),
-      channelId: scheduled.channelId.toString(),
-      reason: 'Failed to send scheduled message',
-    }, scheduled.workspaceId.toString());
-
-    logger.error('Failed to send scheduled message', {
-      scheduledId: scheduled._id,
-      error: err.message,
-    });
+    }, { scheduledDeliveryId: scheduled.deliveryMessageId });
+  } catch (error) {
+    // Keep the lease after an ambiguous failure. Recovery checks the durable
+    // message ID before attempting delivery again.
+    if (error.name === 'ValidationError' || [400, 403, 404, 422].includes(error.statusCode)) {
+      const result = await ScheduledMessage.finishDelivery(scheduled, claim, {
+        status: 'failed', failedReason: 'Failed to send scheduled message',
+      });
+      if (result.modifiedCount && !authorId) {
+        emitToUser(String(scheduled.authorId), SOCKET_EVENTS.SCHEDULED_MESSAGE_FAILED, {
+          scheduledMessageId: String(scheduled._id),
+          channelId: String(scheduled.channelId),
+          reason: 'Failed to send scheduled message',
+        }, String(scheduled.workspaceId));
+      }
+    }
+    throw error;
   }
+
+  const result = await ScheduledMessage.finishDelivery(scheduled, claim, {
+    status: 'sent', sentMessageId: message._id, failedReason: null,
+  });
+  if (result.modifiedCount) {
+    emitToUser(String(scheduled.authorId), SOCKET_EVENTS.SCHEDULED_MESSAGE_SENT, {
+      scheduledMessageId: String(scheduled._id),
+      message,
+      channelId: String(scheduled.channelId),
+      workspaceId: String(scheduled.workspaceId),
+    }, String(scheduled.workspaceId));
+  }
+  const scheduledMessage = scheduled.toObject();
+  delete scheduledMessage.deliveryClaim;
+  delete scheduledMessage.deliveryLeaseUntil;
+  delete scheduledMessage.deliveryMessageId;
+  return { message, scheduledMessage: { ...scheduledMessage, status: 'sent', sentMessageId: message._id } };
 }
 
-/**
- * Poll-based processor (fallback when Redis unavailable).
- */
 async function processDueMessages() {
-  try {
-    const now = new Date();
-    const dueMessages = await ScheduledMessage.findDueMessages(20);
-    if (dueMessages.length > 0) {
-      logger.debug('Scheduled message poll: found due messages', {
-        count: dueMessages.length,
-        serverTime: now.toISOString(),
-        earliestScheduledAt: dueMessages[0]?.scheduledAt?.toISOString(),
+  const due = await ScheduledMessage.findDueMessages(20);
+  for (const scheduled of due) {
+    try {
+      await deliverScheduledMessage({ id: scheduled._id, workspaceId: scheduled.workspaceId });
+    } catch (error) {
+      logger.warn('Scheduled message delivery failed', {
+        scheduledId: scheduled._id, code: error.code || error.name,
       });
     }
-    for (const scheduled of dueMessages) {
-      await processScheduledMessage(scheduled);
-    }
-  } catch (err) {
-    logger.error('Scheduled message processor error', { error: err.message });
   }
 }
 
-/**
- * BullMQ job processor — only runs when the BullMQ delay has elapsed.
- * Includes a defensive time check so a mistimed job never sends early.
- */
-async function bullMQProcessor(job) {
-  const { scheduledMessageId } = job.data;
-  const scheduled = await ScheduledMessage.findById(scheduledMessageId);
+async function processQueuedMessage(job) {
+  const { scheduledMessageId, workspaceId } = job.data;
+  // Existing delayed jobs have just the server-generated ID. Read their
+  // authoritative workspace before making the scoped delivery claim.
+  const query = { _id: scheduledMessageId };
+  if (workspaceId) query.workspaceId = workspaceId;
+  const scheduled = await ScheduledMessage.findOne(query).select('workspaceId status scheduledAt').lean();
   if (!scheduled || scheduled.status !== 'pending') return;
-
-  // Defensive guard: BullMQ delay should have handled timing, but verify anyway
-  if (scheduled.scheduledAt > new Date()) {
-    logger.warn('BullMQ job fired too early — re-queuing', {
-      scheduledMessageId,
-      scheduledAt: scheduled.scheduledAt.toISOString(),
-      now: new Date().toISOString(),
-    });
-    const remainingDelay = scheduled.scheduledAt.getTime() - Date.now();
-    await addJob(QUEUE_NAME, { scheduledMessageId: scheduled._id.toString() }, {
-      delay: remainingDelay,
-      jobId: `sched-${scheduled._id}-retry`,
-      removeOnComplete: true,
-      removeOnFail: { count: 50 },
-    });
-    return;
-  }
-
-  await processScheduledMessage(scheduled);
+  if (scheduled.scheduledAt > new Date()) return; // The MongoDB poll covers edits.
+  await deliverScheduledMessage({ id: scheduled._id, workspaceId: scheduled.workspaceId });
 }
 
-/**
- * Schedule a BullMQ delayed job for a scheduled message.
- */
-export async function enqueueScheduledMessage(scheduledMessage) {
-  if (!bullMQEnabled) return; // Will be picked up by polling
+registerQueue(QUEUE_NAME, processQueuedMessage, { concurrency: 5 });
 
-  const delay = Math.max(0, new Date(scheduledMessage.scheduledAt).getTime() - Date.now());
+export async function enqueueScheduledMessage(scheduled) {
+  if (redisManager.getSharedClient()?.status !== 'ready') return;
   await addJob(QUEUE_NAME, {
-    scheduledMessageId: scheduledMessage._id.toString(),
+    scheduledMessageId: String(scheduled._id),
+    workspaceId: String(scheduled.workspaceId),
   }, {
-    delay,
-    jobId: `sched-${scheduledMessage._id}`, // Prevent duplicates
+    delay: Math.max(0, scheduled.scheduledAt.getTime() - Date.now()),
+    jobId: 'sched-' + scheduled._id,
     removeOnComplete: true,
     removeOnFail: { count: 50 },
   });
 }
 
-// Register the BullMQ delayed jobs queue globally (runs before initQueues in index.js).
-// If Redis is not configured, registerQueue provides a sync fallback.
-// In sync mode, addJob ignores jobs with a delay > 0 so polling picks them up instead.
-try {
-  registerQueue(QUEUE_NAME, bullMQProcessor, { concurrency: 5 });
-} catch (err) {
-  logger.warn('Failed to register scheduled-messages queue', { error: err.message });
-}
-
 export function startScheduledMessageProcessor() {
-  // Check if Redis is actually configured.
-  const redisAvailable = !!env.REDIS_URL;
+  if (stopPolling) return;
+  let stopped = false;
+  let timer;
+  const poll = async () => {
+    try {
+      await processDueMessages();
+    } catch (error) {
+      logger.warn('Scheduled message poll failed', { code: error.code || error.name });
+    }
+    if (stopped) return;
+    const interval = redisManager.getSharedClient()?.status === 'ready'
+      ? REDIS_POLL_MS : FALLBACK_POLL_MS;
+    timer = setTimeout(poll, interval);
+    timer.unref();
+  };
 
-  if (redisAvailable) {
-    bullMQEnabled = true;
-    logger.info('Scheduled message processor started with BullMQ (Redis-backed delayed jobs)');
-  } else {
-    bullMQEnabled = false;
-    logger.info('Scheduled message processor started in polling-only mode (REDIS_URL not configured)');
-  }
-
-  // Always run the polling fallback — handles BullMQ misses and no-Redis envs.
-  // findDueMessages() filters by scheduledAt <= now so no premature sends.
-  if (intervalHandle) return;
-  intervalHandle = setInterval(processDueMessages, POLL_INTERVAL_MS);
-  logger.info(`Scheduled message poll processor started (interval: ${POLL_INTERVAL_MS}ms)`);
+  stopPolling = () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+  void poll();
 }
 
 export function stopScheduledMessageProcessor() {
-  if (intervalHandle) {
-    clearInterval(intervalHandle);
-    intervalHandle = null;
-  }
+  stopPolling?.();
+  stopPolling = undefined;
 }

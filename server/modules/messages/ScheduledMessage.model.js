@@ -45,7 +45,7 @@ const scheduledMessageSchema = new Schema({
   },
   status: {
     type: String,
-    enum: ['pending', 'sent', 'cancelled', 'failed'],
+    enum: ['pending', 'processing', 'sent', 'cancelled', 'failed'],
     default: 'pending',
   },
   sentMessageId: {
@@ -57,6 +57,9 @@ const scheduledMessageSchema = new Schema({
     type: String,
     default: null,
   },
+  deliveryClaim: { type: String, select: false },
+  deliveryLeaseUntil: { type: Date, select: false },
+  deliveryMessageId: { type: Schema.Types.ObjectId, select: false },
   // Stored by value (not by ref) so attachments survive FileAsset cleanup
   // between scheduling time and delivery time.
   attachments: [{
@@ -79,33 +82,60 @@ const scheduledMessageSchema = new Schema({
 // ─── Indexes ─────────────────────────────────────────────────────────────────
 // Find pending messages due for delivery
 scheduledMessageSchema.index({ status: 1, scheduledAt: 1 });
+const deliveryLeaseIndex = { status: 1, deliveryLeaseUntil: 1 };
+scheduledMessageSchema.index(deliveryLeaseIndex);
 // User's scheduled messages
 scheduledMessageSchema.index({ authorId: 1, workspaceId: 1, status: 1 });
 
 // ─── Statics ─────────────────────────────────────────────────────────────────
 scheduledMessageSchema.statics.findDueMessages = function (limit = 100) {
+  const now = new Date();
   return this.find({
-    status: 'pending',
-    scheduledAt: { $lte: new Date() },
+    $or: [
+      { status: 'pending', scheduledAt: { $lte: now } },
+      { status: 'processing', deliveryLeaseUntil: { $lte: now } },
+    ],
   })
     .sort({ scheduledAt: 1 })
-    .limit(limit);
+    .limit(limit)
+    .select('_id workspaceId');
 };
 
-scheduledMessageSchema.statics.markSent = function (id, messageId) {
+scheduledMessageSchema.statics.claimDelivery = function ({ id, workspaceId, authorId, claim, leaseUntil }) {
+  const now = new Date();
+  const scope = { _id: id, workspaceId };
+  if (authorId) {
+    scope.authorId = authorId;
+    scope.status = { $in: ['pending', 'failed'] };
+  } else {
+    scope.$or = [
+      { status: 'pending', scheduledAt: { $lte: now } },
+      { status: 'processing', deliveryLeaseUntil: { $lte: now } },
+    ];
+  }
   return this.findOneAndUpdate(
-    { _id: id, status: { $in: ['pending', 'processing'] } },
-    { status: 'sent', sentMessageId: messageId },
-  );
+    scope,
+    [{ $set: {
+      status: 'processing', deliveryClaim: claim, deliveryLeaseUntil: leaseUntil,
+      // Message IDs define timeline order. Reserve one when delivery first
+      // starts, then reuse it even if delivery is interrupted after insert.
+      deliveryMessageId: { $ifNull: ['$deliveryMessageId', new mongoose.Types.ObjectId()] },
+    } }],
+    { returnDocument: 'after', updatePipeline: true },
+  ).select('+deliveryMessageId');
 };
 
-scheduledMessageSchema.statics.markFailed = function (id, reason) {
-  return this.findOneAndUpdate(
-    { _id: id, status: { $in: ['pending', 'processing'] } },
-    { status: 'failed', failedReason: reason },
+scheduledMessageSchema.statics.finishDelivery = function (scheduled, claim, outcome) {
+  return this.updateOne(
+    { _id: scheduled._id, workspaceId: scheduled.workspaceId, status: 'processing', deliveryClaim: claim },
+    { $set: outcome, $unset: { deliveryClaim: '', deliveryLeaseUntil: '' } },
   );
 };
 
 const ScheduledMessage = model('ScheduledMessage', scheduledMessageSchema);
+
+export function ensureScheduledMessageRecoveryIndex() {
+  return ScheduledMessage.collection.createIndex(deliveryLeaseIndex);
+}
 
 export default ScheduledMessage;

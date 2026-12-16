@@ -29,6 +29,8 @@ import {
   ForbiddenError,
 } from '../../middleware/errorHandler.js';
 import FileReference from '../files/FileReference.model.js';
+import Workspace from '../workspaces/Workspace.model.js';
+import WorkspaceMembership from '../workspaces/WorkspaceMembership.model.js';
 import SavedMessage from './SavedMessage.model.js';
 import { getAttachmentPreview } from '../../utils/getNotificationPreview.js';
 import { runInClientOrder } from './messageSendSequencer.js';
@@ -64,11 +66,38 @@ class MessageService {
    * Supports optimistic UI via tempId — client generates a temporary ID,
    * server includes it in the ACK so the client can reconcile.
    */
-  async sendMessage({ channelId, authorId, content, htmlContent, contentType, attachments, fileReferences, flowTaskRef, threadId, parentMessageId, tempId, workspaceId, mentions, gifMeta, audioMeta, videoMeta, canvasMeta, clientSeq, clientSessionId, channel: preloadedChannel = null, sender: preloadedSender = null }) {
+  async sendMessage({ channelId, authorId, content, htmlContent, contentType, attachments, fileReferences, flowTaskRef, threadId, parentMessageId, tempId, workspaceId, mentions, gifMeta, audioMeta, videoMeta, canvasMeta, clientSeq, clientSessionId, channel: preloadedChannel = null, sender: preloadedSender = null }, { scheduledDeliveryId } = {}) {
     const startTime = performance.now();
+    const readScheduledDelivery = async () => {
+      const message = await messageRepository.findById(scheduledDeliveryId, { workspaceId });
+      if (message && (String(message.channelId) !== String(channelId)
+        || String(message.authorId?._id || message.authorId) !== String(authorId))) {
+        throw new ForbiddenError('Scheduled message delivery scope does not match');
+      }
+      return message;
+    };
+
+    if (scheduledDeliveryId) {
+      if (!workspaceId) throw new ValidationError('Workspace context is required');
+      const delivered = await readScheduledDelivery();
+      if (delivered) return delivered;
+    }
 
     // Validate channel exists and is not archived
-    const channel = preloadedChannel || await channelRepository.findById(channelId, { workspaceId });
+    let channel = preloadedChannel;
+    let sender = preloadedSender;
+    if (scheduledDeliveryId) {
+      const [membership, workspace, author] = await Promise.all([
+        WorkspaceMembership.findOne({ userId: authorId, workspaceId, isActive: true }).lean(),
+        Workspace.exists({ _id: workspaceId, isActive: true }),
+        userRepository.findById(authorId),
+      ]);
+      if (!membership || !workspace || !author?.isActive) throw new ForbiddenError('Scheduled message author no longer has workspace access');
+      const { findAccessibleChannel } = await import('../auth/auth.middleware.js');
+      channel = await findAccessibleChannel({ channelId, workspaceId, user: author, membership });
+      sender = author;
+    }
+    channel ||= await channelRepository.findById(channelId, { workspaceId });
     if (!channel) throw new NotFoundError('Channel not found');
     if (channel.isArchived) throw new ForbiddenError('Channel is archived');
     if (isReportingChannel(channel)) {
@@ -113,13 +142,14 @@ class MessageService {
     const processedMentions = this._buildProcessedMentions(mentions, sanitizedContent, sanitizedHtml);
 
     // Fetch sender data for snapshot denormalization
-    const sender = preloadedSender || await userRepository.findById(authorId);
+    sender ||= await userRepository.findById(authorId);
     const senderSnapshot = sender
       ? { name: sender.name, avatar: sender.avatar || null, profileUpdatedAt: sender.flowTaskProfileUpdatedAt || null }
       : { name: 'Unknown User', avatar: null };
 
     // Build message data
     const messageData = {
+      ...(scheduledDeliveryId && { _id: scheduledDeliveryId }),
       channelId,
       authorId,
       content: sanitizedContent,
@@ -258,42 +288,60 @@ class MessageService {
 
     // Persist and broadcast in client-send order when clientSeq is provided
     // so rapid concurrent HTTP sends never overtake each other.
-    const { message, populated } = await runInClientOrder(
+    const { message, populated, replayed } = await runInClientOrder(
       { authorId, channelId, clientSessionId, clientSeq },
       async () => {
-        const createdMessage = await messageRepository.create(messageData, {
-          preloadedAuthor: sender,
-        });
+        const persistMessage = async session => {
+          const createdMessage = await messageRepository.create(messageData, {
+            preloadedAuthor: sender, session,
+          });
 
-        if (canvasFiles.length) {
-          await FileReference.insertMany(canvasFiles.map(({ fileId, canvasId }) => ({
-            workspaceId: workspaceId || channel.workspaceId,
-            channelId, messageId: createdMessage._id, canvasId,
-            fileId, referencedBy: authorId, contextType: 'canvas',
-          })));
-        }
+          if (canvasFiles.length) {
+            await FileReference.insertMany(canvasFiles.map(({ fileId, canvasId }) => ({
+              workspaceId: workspaceId || channel.workspaceId,
+              channelId, messageId: createdMessage._id, canvasId,
+              fileId, referencedBy: authorId, contextType: 'canvas',
+            })), { session });
+          }
 
-        if (fileReferences && fileReferences.length > 0) {
-          const refContextType = actualThreadId
-            ? 'thread'
-            : channel.type === CHANNEL_TYPES.DM
-              ? 'dm'
-              : 'channel';
+          if (fileReferences && fileReferences.length > 0) {
+            const refContextType = actualThreadId
+              ? 'thread'
+              : channel.type === CHANNEL_TYPES.DM
+                ? 'dm'
+                : 'channel';
 
-          // Deduplicate fileIds to prevent E11000 duplicate key error on workspaceId_messageId_fileId index
-          const uniqueFileReferences = [...new Set(fileReferences.map(id => id.toString()))];
+            // Deduplicate fileIds to prevent E11000 duplicate key error on workspaceId_messageId_fileId index
+            const uniqueFileReferences = [...new Set(fileReferences.map(id => id.toString()))];
 
-          const refsToCreate = uniqueFileReferences.map((fileId, order) => ({
-            fileId,
-            order,
-            channelId,
-            messageId: createdMessage._id,
-            threadId: actualThreadId || null,
-            referencedBy: authorId,
-            contextType: refContextType,
-            ...(workspaceId && { workspaceId }),
-          }));
-          await FileReference.insertMany(refsToCreate);
+            const refsToCreate = uniqueFileReferences.map((fileId, order) => ({
+              fileId,
+              order,
+              channelId,
+              messageId: createdMessage._id,
+              threadId: actualThreadId || null,
+              referencedBy: authorId,
+              contextType: refContextType,
+              ...(workspaceId && { workspaceId }),
+            }));
+            await FileReference.insertMany(refsToCreate, { session });
+          }
+          return createdMessage;
+        };
+
+        let createdMessage;
+        try {
+          // A recoverable scheduled delivery must commit its attachment
+          // links atomically with the message before the ID signals success.
+          createdMessage = scheduledDeliveryId && (canvasFiles.length || fileReferences?.length)
+            ? await FileReference.db.transaction(persistMessage)
+            : await persistMessage();
+        } catch (error) {
+          if (scheduledDeliveryId && error.code === 11000) {
+            const delivered = await readScheduledDelivery();
+            if (delivered) return { populated: delivered, replayed: true };
+          }
+          throw error;
         }
 
         // create already populates the author. Only attachment references need a reload.
@@ -345,6 +393,7 @@ class MessageService {
         return { message: createdMessage, populated: loadedMessage };
       },
     );
+    if (replayed) return populated;
 
     // Update channel's last message and emit socket event so sidebar reorders in real-time
     // Build preview: text wins, fall back to attachment label so the channel sidebar

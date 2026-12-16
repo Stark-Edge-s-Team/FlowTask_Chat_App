@@ -1,4 +1,5 @@
 import { ensureAttendanceReportingIndexes } from './modules/reporting/reporting.service.js';
+import { ensureScheduledMessageRecoveryIndex } from './modules/messages/ScheduledMessage.model.js';
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -198,39 +199,6 @@ app.get('/privacy', handlePrivacyPolicyRequest);
 app.get('/api/chat/privacy-policy', handlePrivacyPolicyRequest);
 app.get('/api/chat/privacy', handlePrivacyPolicyRequest);
 
-// ─── Debug Env Check ────────────────────────────────────────────────────────────────
-// Returns non-sensitive config for deployment verification.
-// Gated by X-Debug-Token header matching DEBUG_TOKEN env var.
-// Usage: curl -H "X-Debug-Token: <your-token>" https://flowtask-chat-app.onrender.com/api/chat/debug/env
-app.get('/api/chat/debug/env', (req, res) => {
-  const debugToken = process.env.DEBUG_TOKEN;
-  if (debugToken && req.headers['x-debug-token'] !== debugToken) {
-    return res.status(401).json({ error: 'Unauthorized. Provide X-Debug-Token header.' });
-  }
-
-  const maskSecret = (v) => (v ? `${v.slice(0, 4)}****` : 'MISSING');
-
-  res.json({
-    service: 'flowtask-chat',
-    node_env: env.NODE_ENV,
-    timestamp: new Date().toISOString(),
-    config: {
-      BASE_URL: env.BASE_URL || '(not set)',
-      PORT: env.PORT,
-      FLOWTASK_ENABLED: env.FLOWTASK_ENABLED,
-      FLOWTASK_API_URL: env.FLOWTASK_API_URL || '(not set)',
-      CORS_ORIGINS: effectiveOrigins,
-      LOG_LEVEL: env.LOG_LEVEL,
-    },
-    secrets: {
-      MONGO_URI: process.env.MONGO_URI ? 'set' : 'MISSING',
-      JWT_SECRET: maskSecret(process.env.JWT_SECRET),
-      JWT_REFRESH_SECRET: maskSecret(process.env.JWT_REFRESH_SECRET),
-      FLOWTASK_JWT_SECRET: maskSecret(process.env.FLOWTASK_JWT_SECRET),
-      FLOWTASK_WEBHOOK_SECRET: process.env.FLOWTASK_WEBHOOK_SECRET ? 'set' : 'MISSING',
-    },
-  });
-});
 // ─── API Routes ──────────────────────────────────────────────────────────────
 app.use('/api/chat/auth', authRoutes);
 app.use('/api/chat/workspaces', workspaceRoutes);
@@ -282,9 +250,11 @@ async function startServer() {
     // 1. Connect to MongoDB
     await connectDatabase();
     await ensureAttendanceReportingIndexes();
+    await ensureScheduledMessageRecoveryIndex();
     if (!isDatabaseConnected()) throw new Error('MongoDB is not ready; startup was stopped before database queries.');
     // Shared Huddle presence and the Socket.IO adapter need initialized clients.
     await redisManager.init();
+    await cache.initialize();
     // The partial unique index is required even when production autoIndex is off.
     await initializeHuddles().catch(error=>logger.warn('Huddles disabled for this server process',{code:error.code}));
 

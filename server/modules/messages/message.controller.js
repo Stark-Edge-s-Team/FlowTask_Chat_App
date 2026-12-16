@@ -13,7 +13,7 @@ import FileAsset from "../files/FileAsset.model.js";
 import Channel from "../channels/Channel.model.js";
 import botService from "../bot/bot.service.js";
 import channelRepository from "../channels/channel.repository.js";
-import { enqueueScheduledMessage } from '../../services/scheduledMessages.service.js';
+import { deliverScheduledMessage, enqueueScheduledMessage } from '../../services/scheduledMessages.service.js';
 import { emitToUser } from '../../sockets/socketManager.js';
 import { SOCKET_EVENTS, MESSAGE_CONTENT_TYPES } from '../../config/constants.js';
 import readReceiptRepository from '../readReceipts/readReceipt.repository.js';
@@ -1216,12 +1216,11 @@ export const getScheduledMessages = asyncHandler(async (req, res) => {
  * Cancel a scheduled message.
  */
 export const cancelScheduledMessage = asyncHandler(async (req, res) => {
-  const scheduled = await ScheduledMessage.findOne({
-    _id: req.params.id,
-    authorId: req.user._id,
-    workspaceId: req.workspaceId,
-    status: { $in: ["pending", "failed"] },
-  });
+  const scheduled = await ScheduledMessage.findOneAndUpdate(
+    { _id: req.params.id, authorId: req.user._id, workspaceId: req.workspaceId, status: { $in: ["pending", "failed"] } },
+    { $set: { status: "cancelled" } },
+    { returnDocument: 'after' },
+  );
 
   if (!scheduled) {
     return res.status(404).json({
@@ -1229,9 +1228,6 @@ export const cancelScheduledMessage = asyncHandler(async (req, res) => {
       error: { message: "Scheduled message not found or already sent" },
     });
   }
-
-  scheduled.status = "cancelled";
-  await scheduled.save();
 
   res.json({ success: true, data: { scheduledMessage: scheduled } });
 });
@@ -1317,57 +1313,13 @@ export const updateScheduledMessage = asyncHandler(async (req, res) => {
  * Immediately send a pending scheduled message.
  */
 export const sendScheduledNow = asyncHandler(async (req, res) => {
-  const scheduled = await ScheduledMessage.findOneAndUpdate(
-    {
-      _id: req.params.id,
-      authorId: req.user._id,
-      workspaceId: req.workspaceId,
-      status: { $in: ["pending", "failed"] },
-    },
-    { $set: { status: 'processing' } },
-    { new: true },
-  );
-
-  if (!scheduled) {
+  const result = await deliverScheduledMessage({
+    id: req.params.id, workspaceId: req.workspaceId, authorId: req.user._id,
+  });
+  if (!result) {
     return res.status(404).json({ success: false, error: { message: 'Scheduled message not found or already sent' } });
   }
-
-  try {
-    const message = await messageService.sendMessage({
-      channelId: scheduled.channelId,
-      authorId: scheduled.authorId,
-      content: scheduled.content,
-      htmlContent: scheduled.htmlContent,
-      threadId: scheduled.threadId,
-      workspaceId: scheduled.workspaceId,
-      attachments: (scheduled.attachments || []).map(att => ({
-        ...att.toObject(),
-        originalName: att.fileName || 'attachment',
-        source: 'chat_upload',
-      })),
-      fileReferences: (scheduled.attachments || []).map(att => att.fileId).filter(Boolean),
-      mentions: (scheduled.mentions || []).map((m) => ({
-        userId: m.targetId,
-        username: m.name,
-        type: m.type,
-      })),
-    });
-
-    await ScheduledMessage.markSent(scheduled._id, message._id);
-
-    // Emit real-time event to remove from scheduled list
-    emitToUser(scheduled.authorId.toString(), SOCKET_EVENTS.SCHEDULED_MESSAGE_SENT, {
-      scheduledMessageId: scheduled._id.toString(),
-      message,
-      channelId: scheduled.channelId.toString(),
-      workspaceId: scheduled.workspaceId.toString(),
-    }, scheduled.workspaceId.toString());
-
-    res.json({ success: true, data: { message, scheduledMessage: { ...scheduled.toObject(), status: 'sent' } } });
-  } catch (err) {
-    await ScheduledMessage.markFailed(scheduled._id, err.message);
-    res.status(500).json({ success: false, error: { message: 'Failed to send message' } });
-  }
+  res.json({ success: true, data: result });
 });
 
 /**
