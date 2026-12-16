@@ -285,7 +285,7 @@ export class HuddleAudioController {
       }
       this.update({remoteStream:tracks.length?this.remoteStream:null,remoteAudioStreams:Object.fromEntries(collection)});
     } else if(collection===this.remoteCameras)this.update({remoteCameraStreams:Object.fromEntries(collection)});
-    else this.update({remoteScreenStream:collection.get(this.remoteScreenPresenter) || null,remoteScreenStreams:Object.fromEntries(collection)});
+    else this.update({remoteScreenStream:collection.get(this.remoteScreenPresenter) || [...collection.values()][0] || null,remoteScreenStreams:Object.fromEntries(collection)});
   }
 
   fail(peer,error) {
@@ -323,6 +323,6 @@ export class HuddleAudioController {
     this.initialized=false;this.pending=[];this.closePeer();
     this.stream?.getTracks().forEach(track=>{track.onended=null;track.stop();});
     this.stream=null;this.context=null;
-    this.update({connection:'idle',failedPeerIds:[],localMicrophoneStream:null,remoteStream:null,localScreenStream:null,remoteScreenStream:null,muted:false,notice:null});
+    this.update({connection:'idle',failedPeerIds:[],localMicrophoneStream:null,remoteStream:null,localScreenStream:null,remoteScreenStream:null,remoteScreenStreams:{},muted:false,notice:null});
   }
 }

@@ -351,7 +351,7 @@ export async function switchHuddleCamera() {
 export async function toggleHuddleScreen() {
   const session=useHuddleStore.getState().session,epoch=audioEpoch;
   if(!session || !controller || useHuddleAudioStore.getState().screenBusy)return;
-  update({screenBusy:true,error:null});let stream,source;
+  update({screenBusy:true,error:null});let stream,source,announced=false;
   const releaseCapture=()=>{
     releaseStream(source);releaseStream(stream);
   };
@@ -377,6 +377,7 @@ export async function toggleHuddleScreen() {
     const shareMeta=createMobileScreenShareMetadata();
     activeScreenShare=shareMeta;
     const data=await audioRequest('screen-state',{channelId:session.channelId,sharing:true,screenShare:shareMeta});
+    announced=true;
     if(!currentSession(session,epoch)){releaseCapture();return;}
     useHuddleStore.getState().ingest(session.channelId,data.state);
     if(controller.mediaMode==='sfu'){const config=await audioRequest('audio-config',{channelId:session.channelId});if(!currentSession(session,epoch)){releaseCapture();return;}await controller.updateConfiguration(config);}
@@ -388,7 +389,7 @@ export async function toggleHuddleScreen() {
     releaseCapture();
     if(currentSession(session,epoch))globalThis.electronAPI?.setHuddleScreenSharing?.(false);
     if(currentSession(session,epoch)) {
-      if(stream){const shareId=activeScreenShare?.id;activeScreenShare=null;audioRequest('screen-state',{channelId:session.channelId,sharing:false,...(shareId?{shareId}:{})}).then(data=>{if(currentSession(session,epoch))useHuddleStore.getState().ingest(session.channelId,data.state);}).catch(e=>{if(currentSession(session,epoch))update({error:e.message});});}
+      if(announced && stream){const shareId=activeScreenShare?.id;activeScreenShare=null;audioRequest('screen-state',{channelId:session.channelId,sharing:false,...(shareId?{shareId}:{})}).then(data=>{if(currentSession(session,epoch))useHuddleStore.getState().ingest(session.channelId,data.state);}).catch(e=>{if(currentSession(session,epoch))update({error:e.message});});}
       update({error:error.name==='NotAllowedError'?'Screen sharing was cancelled or denied. You can try again.':error.message});
     }
   } finally {if(currentSession(session,epoch))update({screenBusy:false});}

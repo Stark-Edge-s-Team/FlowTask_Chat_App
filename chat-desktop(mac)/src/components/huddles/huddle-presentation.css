@@ -101,3 +101,29 @@
  .huddle-notes-host{border-left:0;border-top:1px solid #ffffff18}
  .huddle-window-main>.huddle-notes-host>.huddle-notes{padding:12px 16px;gap:7px}
 }
+
+/* Multi-participant screen sharing & Host settings */
+.huddle-screen-policy-status{font-size:11px;color:#b8b0c8;margin:0 0 6px}
+.huddle-screen-policy-limit{color:#e5c990}
+.huddle-host-setting{display:flex;flex-direction:column;gap:4px;padding:10px 12px;margin:0 0 8px;border:1px solid #8b5cf666;border-radius:10px;background:#242033;flex-shrink:0;position:relative;z-index:5}
+.huddle-host-setting-toggle{display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:12px;color:#eee8f8}
+.huddle-host-setting-toggle input{margin-top:2px;flex-shrink:0;accent-color:#8b5cf6}
+.huddle-host-setting-toggle strong{display:block;font-size:12px;font-weight:600}
+.huddle-host-setting-toggle small{display:block;font-size:11px;color:#b8b0c8;margin-top:2px}
+.huddle-host-setting-status{font-size:11px;color:#b8b0c8}
+.huddle-host-setting-error{font-size:11px;color:#fca5a5}
+.huddle-tools-bar button.is-blocked{opacity:.55}
+.huddle-tool-feedback{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;margin:6px 0 0;border:1px solid #d8ab5766;border-radius:8px;background:#2a2335;color:#f3d28b;font-size:12px;flex-shrink:0}
+.huddle-tool-feedback button{border:0;background:transparent;color:inherit;padding:2px;cursor:pointer;display:grid;place-items:center}
+.huddle-multi-screen-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;flex:1;min-height:0}
+.huddle-multi-screen-card{display:flex;flex-direction:column;min-width:0;min-height:0;border:1px solid #ffffff20;border-radius:10px;padding:6px;background:#171520}
+.huddle-multi-screen-card.is-local{border-color:#10b98166}
+.huddle-multi-screen-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.huddle-multi-screen-header .huddle-screen-label{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.huddle-screen-expand-btn,.huddle-screen-grid-btn,.huddle-screen-switcher button{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border:1px solid #ffffff22;border-radius:6px;background:#ffffff0c;color:#e5dcec;font-size:11px;cursor:pointer}
+.huddle-screen-expand-btn:hover,.huddle-screen-grid-btn:hover,.huddle-screen-switcher button:hover{background:#ffffff1a}
+.huddle-screen-switcher{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.huddle-screen-switcher button.is-active{background:#8b5cf633;border-color:#8b5cf6;color:#fff}
+@media(max-width:760px){
+ .huddle-multi-screen-grid{grid-template-columns:minmax(0,1fr)}
+}

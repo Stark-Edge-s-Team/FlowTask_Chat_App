@@ -9,6 +9,7 @@ import {
   Text,
   Pressable,
   ScrollView,
+  Switch,
   TextInput,
   StyleSheet,
   useWindowDimensions,
@@ -354,6 +355,28 @@ function MoreActionsSheet({
   if (!visible) return null;
 
   const isHost = isHuddleHostParticipant({ userId: user?._id }, state?.huddle);
+  const [policyBusy, setPolicyBusy] = useState(false);
+  const [policyError, setPolicyError] = useState('');
+  const allowMultiple = Boolean(state?.huddle?.allowMultipleScreenSharing);
+  const maxShares = allowMultiple ? 2 : 1;
+  const activeOtherSharers = (state?.participants || []).filter(p => p.screenSharing && p.id !== session?.id).length;
+  const shareBlocked = !audio.localScreenStream && activeOtherSharers >= maxShares;
+  const shareBlockedDesc = maxShares === 1
+    ? 'Another screen is currently being shared'
+    : 'Maximum of 2 screens are currently being shared';
+
+  const handleToggleMultiScreen = async (nextValue) => {
+    if (!isHost || policyBusy) return;
+    setPolicyBusy(true);
+    setPolicyError('');
+    try {
+      await updateHuddleFeature('screen-sharing-policy', { allowMultipleScreenSharing: nextValue });
+    } catch (error) {
+      setPolicyError(error?.message || 'Could not update screen sharing setting');
+    } finally {
+      setPolicyBusy(false);
+    }
+  };
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -386,9 +409,14 @@ function MoreActionsSheet({
 
             {/* Screen Share */}
             <Pressable
-              style={styles.sheetItem}
-              disabled={busy || audio.screenBusy || (!audio.localScreenStream && state?.participants?.some(p => p.screenSharing))}
+              style={[styles.sheetItem, shareBlocked && { opacity: 0.65 }]}
+              disabled={busy || audio.screenBusy}
               onPress={() => {
+                if (shareBlocked) {
+                  onClose();
+                  useHuddleAudioStore.getState().update({ error: shareBlockedDesc });
+                  return;
+                }
                 onClose();
                 toggleHuddleScreen();
               }}
@@ -405,10 +433,47 @@ function MoreActionsSheet({
                   {audio.localScreenStream ? 'Stop screen sharing' : 'Share screen'}
                 </Text>
                 <Text style={styles.sheetItemDesc}>
-                  {audio.localScreenStream ? 'Currently sharing your screen' : 'Present documents, apps, or slides'}
+                  {audio.localScreenStream
+                    ? 'Currently sharing your screen'
+                    : shareBlocked
+                    ? shareBlockedDesc
+                    : allowMultiple
+                    ? 'Multiple screen sharing enabled (up to 2)'
+                    : 'Present documents, apps, or slides'}
                 </Text>
               </View>
             </Pressable>
+
+            {/* Host-Only Multi-Screen Sharing Setting */}
+            {isHost ? (
+              <View style={styles.sheetItem} testID="host-multi-screen-setting">
+                <View style={[styles.sheetIconWrap, allowMultiple && styles.sheetIconWrapActive]}>
+                  <ScreenShare size={20} color={allowMultiple ? '#A78BFA' : '#CBD5E1'} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.sheetItemTitle}>Allow Multiple Screen Sharing</Text>
+                  <Text style={styles.sheetItemDesc}>
+                    Allow up to two participants to share their screens simultaneously.
+                  </Text>
+                  {policyError ? <Text style={styles.sheetPolicyError}>{policyError}</Text> : null}
+                </View>
+                <Switch
+                  value={allowMultiple}
+                  disabled={policyBusy}
+                  onValueChange={handleToggleMultiScreen}
+                  trackColor={{ false: '#334155', true: '#7C3AED' }}
+                  thumbColor="#FFFFFF"
+                />
+              </View>
+            ) : (
+              <View style={styles.sheetPolicyStatusRow}>
+                <Text style={styles.sheetPolicyStatusText}>
+                  {allowMultiple
+                    ? 'Multiple screen sharing is enabled by Host (up to 2)'
+                    : 'Single screen sharing mode'}
+                </Text>
+              </View>
+            )}
 
             {/* Notes */}
             <Pressable
@@ -556,6 +621,7 @@ export default function HuddleOverlay() {
     ? 'Speaker'
     : 'Earpiece';
   const [screenFullscreen, setScreenFullscreen] = useState(false);
+  const [selectedShareId, setSelectedShareId] = useState(null);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [addPeopleOpen, setAddPeopleOpen] = useState(false);
   const [addPeopleQuery, setAddPeopleQuery] = useState('');
@@ -642,8 +708,54 @@ export default function HuddleOverlay() {
     () => computeParticipantGridLayout(displayPeople.length, stageWidth, stageHeight),
     [displayPeople.length, stageWidth, stageHeight]
   );
-  const rawScreen = audio.localScreenStream || audio.remoteScreenStream;
-  const screen = hasLiveVideoTrack(rawScreen) ? rawScreen : null;
+  const activeScreenShares = useMemo(() => {
+    const sharers = (state?.participants || []).filter(p => p.screenSharing);
+    const remoteCount = sharers.filter(p => p.id !== session?.id).length;
+    const list = [];
+    for (const p of sharers) {
+      const isLocal = p.id === session?.id;
+      const candidate = isLocal
+        ? audio.localScreenStream
+        : (audio.remoteScreenStreams?.[p.id] || (remoteCount === 1 ? audio.remoteScreenStream : null));
+      if (hasLiveVideoTrack(candidate)) {
+        list.push({
+          id: p.screenShare?.id || `share-${p.id}`,
+          participantSessionId: p.id,
+          presenterName: isLocal ? 'Your Screen' : (p.name || 'Shared Screen'),
+          isLocal,
+          stream: candidate,
+        });
+      }
+    }
+    if (!list.some(s => s.isLocal) && hasLiveVideoTrack(audio.localScreenStream)) {
+      list.unshift({
+        id: `local-${session?.id || 'self'}`,
+        participantSessionId: session?.id || 'self',
+        presenterName: 'Your Screen',
+        isLocal: true,
+        stream: audio.localScreenStream,
+      });
+    } else if (list.length === 0 && hasLiveVideoTrack(audio.remoteScreenStream)) {
+      list.push({
+        id: 'remote-fallback',
+        participantSessionId: 'remote',
+        presenterName: 'Shared Screen',
+        isLocal: false,
+        stream: audio.remoteScreenStream,
+      });
+    }
+    return list;
+  }, [state?.participants, session?.id, audio.localScreenStream, audio.remoteScreenStreams, audio.remoteScreenStream]);
+
+  useEffect(() => {
+    if (selectedShareId && !activeScreenShares.some(s => s.id === selectedShareId)) {
+      setSelectedShareId(null);
+    }
+  }, [activeScreenShares, selectedShareId]);
+
+  const selectedShare = activeScreenShares.find(s => s.id === selectedShareId) || activeScreenShares[0] || null;
+  const screen = selectedShare?.stream || null;
+  const allowMultipleShares = Boolean(state?.huddle?.allowMultipleScreenSharing);
 
   useEffect(() => {
     if (!screen) setScreenFullscreen(false);
@@ -950,9 +1062,24 @@ export default function HuddleOverlay() {
               <View style={[styles.fullscreenTopBar, { paddingTop: Math.max(insets.top, 12) }]}>
                 <View style={styles.screenShareBadgeInline}>
                   <Text style={styles.screenShareBadgeText}>
-                    {audio.localScreenStream ? 'Your Screen' : 'Shared Screen'}
+                    {selectedShare?.presenterName || (audio.localScreenStream ? 'Your Screen' : 'Shared Screen')}
                   </Text>
                 </View>
+                {activeScreenShares.length >= 2 && (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.screenSwitcherRow}>
+                    {activeScreenShares.map(item => (
+                      <Pressable
+                        key={item.id}
+                        onPress={() => setSelectedShareId(item.id)}
+                        style={[styles.screenSwitcherPill, item.id === selectedShare?.id && styles.screenSwitcherPillActive]}
+                      >
+                        <Text style={[styles.screenSwitcherPillText, item.id === selectedShare?.id && styles.screenSwitcherPillTextActive]} numberOfLines={1}>
+                          {item.presenterName}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                )}
                 <Pressable
                   onPress={() => setScreenFullscreen(false)}
                   style={styles.floatingExitFullscreenInline}
@@ -1094,23 +1221,45 @@ export default function HuddleOverlay() {
                     {/* Active Shared Screen Hero */}
                     {screen ? (
                       <View style={styles.screenShareStage}>
+                        {activeScreenShares.length >= 2 && (
+                          <View style={styles.screenSwitcherContainer}>
+                            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.screenSwitcherRow}>
+                              {activeScreenShares.map(item => (
+                                <Pressable
+                                  key={item.id}
+                                  onPress={() => setSelectedShareId(item.id)}
+                                  style={[styles.screenSwitcherPill, item.id === selectedShare?.id && styles.screenSwitcherPillActive]}
+                                >
+                                  <Text style={[styles.screenSwitcherPillText, item.id === selectedShare?.id && styles.screenSwitcherPillTextActive]} numberOfLines={1}>
+                                    {item.presenterName}
+                                  </Text>
+                                </Pressable>
+                              ))}
+                            </ScrollView>
+                            {!allowMultipleShares && (
+                              <Text style={styles.screenPolicyLimitNote}>
+                                Multi-sharing disabled · New shares paused until active count drops to 1 or 0
+                              </Text>
+                            )}
+                          </View>
+                        )}
                         <View
                           style={[
                             styles.screenShareCard,
                             {
-                              borderColor: audio.localScreenStream ? '#10B981' : '#3B82F6',
+                              borderColor: selectedShare?.isLocal ? '#10B981' : '#3B82F6',
                             },
                           ]}
                         >
                           <ZoomableScreenShare
-                            streamKey={`stage-${screen.id || screen.toURL?.() || 'screen'}`}
+                            streamKey={`stage-${selectedShare?.id || screen.id || screen.toURL?.() || 'screen'}`}
                             testIDPrefix="stage-screen-zoom"
                           >
                             <Video stream={screen} zOrder={1} objectFit="contain" />
                           </ZoomableScreenShare>
                           <View style={styles.screenShareBadge}>
                             <Text style={styles.screenShareBadgeText}>
-                              {audio.localScreenStream ? 'Your Screen' : 'Shared Screen'}
+                              {selectedShare?.presenterName || (audio.localScreenStream ? 'Your Screen' : 'Shared Screen')}
                             </Text>
                           </View>
                           <Pressable
@@ -1982,6 +2131,55 @@ const styles = StyleSheet.create({
   screenThumbnailsRow: {
     gap: 10,
     paddingVertical: 4,
+  },
+  screenSwitcherContainer: {
+    marginBottom: 8,
+    gap: 4,
+  },
+  screenSwitcherRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 2,
+  },
+  screenSwitcherPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: 'rgba(30, 41, 59, 0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.25)',
+    maxWidth: 160,
+  },
+  screenSwitcherPillActive: {
+    backgroundColor: '#7C3AED',
+    borderColor: '#A78BFA',
+  },
+  screenSwitcherPillText: {
+    color: '#CBD5E1',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  screenSwitcherPillTextActive: {
+    color: '#FFFFFF',
+  },
+  screenPolicyLimitNote: {
+    color: '#FBBF24',
+    fontSize: 11,
+    paddingHorizontal: 2,
+  },
+  sheetPolicyStatusRow: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  sheetPolicyStatusText: {
+    color: '#94A3B8',
+    fontSize: 12,
+  },
+  sheetPolicyError: {
+    color: '#F87171',
+    fontSize: 11,
+    marginTop: 2,
   },
   fullscreenScreenContainer: {
     flex: 1,

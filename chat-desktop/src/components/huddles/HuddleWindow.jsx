@@ -121,7 +121,7 @@ export default function HuddleWindow() {
         {sharing && sharingFooter?createPortal(deviceControls,sharingFooter):deviceControls}
       </div>
       {joined && <div className="huddle-call-status" role="status"><span className={`huddle-status-dot${audio.connection==='connected'?' is-connected':''}`}/>{audioStatus}<span>{duration}</span></div>}
-      {joined && <HuddleTools key={session.id} state={state} session={session} audio={audio} controlsHost={sharing?sharingFooter:null} notesHost={notesHost} screenFocused={screenFocused} onScreenFocus={setScreenFocused}/>}
+      {joined && <HuddleTools key={session.id} state={state} session={session} audio={audio} isHost={isHuddleHostParticipant({userId:user?._id},state?.huddle)} controlsHost={sharing?sharingFooter:null} notesHost={notesHost} screenFocused={screenFocused} onScreenFocus={setScreenFocused}/>}
       </div>
       {joined && <HuddleMeetingLink channelId={panel.channelId} workspaceId={panel.workspaceId || state?.huddle?.workspaceId || channel?.workspaceId}/>}
       {joined && audio.invitation && <p className="huddle-connection-note" role="status">{audio.invitation.error || (audio.invitation.sent?`Invitation sent to ${audio.invitation.sent} online participant(s).`:'No available participants were notified. Share the meeting link to join.')}</p>}

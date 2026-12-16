@@ -32,7 +32,9 @@ export class MediaRooms {
     if(operation==='connect') {const transport=peer.transports.get(data.transportId);if(!transport)throw new Error('Transport not owned');await transport.connect({dtlsParameters:data.dtlsParameters});return {};}
     if(operation==='produce') {
       const transport=peer.transports.get(data.transportId);const source=data.source;
-      if(!transport || transport.appData.direction!=='send' || !['microphone','screen','camera'].includes(source) || (source==='microphone'?data.kind!=='audio':data.kind!=='video') || (source==='camera' && !peer.claims.cameraAllowed) || (source==='screen' && (!peer.claims.screenAllowed || [...room.peers.values()].some(p=>[...p.producers.values()].some(producer=>producer.appData.source==='screen')))) || [...peer.producers.values()].some(p=>p.appData.source===source))throw new Error('Producer not permitted');
+      const maxScreenShares=Number.isInteger(peer.claims.maxConcurrentScreenShares)?Math.min(2,Math.max(1,peer.claims.maxConcurrentScreenShares)):1;
+      const otherScreenProducers=[...room.peers.values()].filter(p=>p!==peer).reduce((count,p)=>count+[...p.producers.values()].filter(producer=>producer.appData.source==='screen').length,0);
+      if(!transport || transport.appData.direction!=='send' || !['microphone','screen','camera'].includes(source) || (source==='microphone'?data.kind!=='audio':data.kind!=='video') || (source==='camera' && !peer.claims.cameraAllowed) || (source==='screen' && (!peer.claims.screenAllowed || otherScreenProducers>=maxScreenShares)) || [...peer.producers.values()].some(p=>p.appData.source===source))throw new Error('Producer not permitted');
       const producer=await transport.produce({kind:data.kind,rtpParameters:data.rtpParameters,appData:{source}});
       if(peer.closed){producer.close();throw new Error('Media session closed');}peer.producers.set(producer.id,producer);this.broadcast(room.key,'media:changed');return {id:producer.id};
     }
