@@ -207,36 +207,44 @@ export function connectSocket() {
   disposeHuddleSocket?.()
   disposeHuddleSocket = bindHuddleSocket(socket, () => useWorkspaceStore.getState().activeWorkspaceId)
 
+  let hasConnectedOnce = false
   socket.on('connect', () => {
-    purgePrivateLeaveReports()
-    const leaveChannel = useChannelStore.getState().activeChannelId
-    if (leaveChannel) void useChatStore.getState().fetchMessages(leaveChannel)
-    invalidateReportingHistory()
-    useUserProfileStore.getState().clearProfiles()
-    useWorkspaceStore.getState().fetchMembers()
-    authAPI.me().then(({ data }) => {
-      const currentUser = data.data.user || data.data
-      useAuthStore.setState({ user: currentUser })
-    }).catch((error) => logger.warn('Profile refresh on reconnect failed', { error: error.message }))
+    const isReconnect = hasConnectedOnce
+    hasConnectedOnce = true
+    const disconnectDuration = isReconnect && _disconnectTime > 0
+      ? Date.now() - _disconnectTime
+      : Infinity
+    const needsFullResync = isReconnect && disconnectDuration >= BRIEF_DISCONNECT_THRESHOLD_MS
 
-    logger.log('[Socket] Connected:', socket.id)
+    logger.log('[Socket] Connected:', socket.id, { isReconnect, needsFullResync })
     useChatStore.getState().setConnectionStatus('connected')
 
-    // Reconcile sidebar state against the server. Channel-room membership
-    // itself no longer needs a client-driven join loop here — the server
-    // joins every accessible channel room as part of its own connection
-    // handshake (see socketManager.js), off the same channel list it already
-    // computes for presence. Looping 'channel:join' per channel here was
-    // redundant and, at 100+ channels, caused a DB query storm (2 queries
-    // per channel) on every connect/reconnect.
     try {
-      useChannelStore.getState().fetchChannels()
-      useAuthStore.getState().fetchChannelSyncStatus()
-      
-      // Sync active conversation focus with the server upon connect
+      // The page owns initial loading; every reconnect catches up the open conversation.
       const activeChannelId = useChannelStore.getState().activeChannelId
+      if (isReconnect && activeChannelId) void useChatStore.getState().fetchMessages(activeChannelId)
+      if (isReconnect && !needsFullResync) {
+        useChannelStore.getState().fetchUnreads()
+      } else if (needsFullResync) {
+        purgePrivateLeaveReports()
+        invalidateReportingHistory()
+        useUserProfileStore.getState().clearProfiles()
+        useWorkspaceStore.getState().fetchMembers()
+        authAPI.me().then(({ data }) => {
+          const currentUser = data.data.user || data.data
+          useAuthStore.setState({ user: currentUser })
+        }).catch((error) => logger.warn('Profile refresh on reconnect failed', { error: error.message }))
+
+        useChannelStore.getState().fetchChannels()
+        useAuthStore.getState().fetchChannelSyncStatus()
+      }
+
+      // Sync active conversation focus with the server upon connect
       if (activeChannelId && document.visibilityState === 'visible') {
-        socket.emit('window:focus', { channelId: activeChannelId })
+        socket.emit('window:focus', {
+          channelId: activeChannelId,
+          atBottom: isChannelFollowingLatest(activeChannelId),
+        })
       }
     } catch (err) {
       logger.error('[Socket] Failed to reconcile on connect:', err.message)
@@ -272,58 +280,6 @@ export function connectSocket() {
     socket.auth = getSocketAuth()
     logger.log('[Socket] Reconnecting... attempt', attempt)
     useChatStore.getState().setConnectionStatus('connecting')
-  })
-
-  socket.on('reconnect', (attempt) => {
-    logger.log('[Socket] Reconnected after', attempt, 'attempts')
-    useChatStore.getState().setConnectionStatus('connected')
-
-    const disconnectDuration = _disconnectTime > 0
-      ? Date.now() - _disconnectTime
-      : Infinity
-
-    // Channel-room membership doesn't need client action here — a Socket.IO
-    // 'reconnect' opens a brand-new underlying connection, so the server's
-    // connection handler runs again and re-joins every accessible channel
-    // room itself (see socketManager.js). Re-emitting 'channel:join' per
-    // channel from the client was pure duplicate work, and at 100+ channels
-    // it doubled the DB-query storm this same reconnect already causes
-    // server-side.
-    try {
-      const activeChannelId = useChannelStore.getState().activeChannelId
-      if (activeChannelId && document.visibilityState === 'visible') {
-        // Re-sync active conversation focus with the server upon reconnect
-        socket.emit('window:focus', {
-          channelId: activeChannelId,
-          atBottom: isChannelFollowingLatest(activeChannelId),
-        })
-      }
-    } catch (err) {
-      logger.error('[Socket] Failed to resync focus after reconnect:', err.message)
-    }
-
-    // ── Brief disconnect (< 5s): reconcile unreads only ──
-    if (disconnectDuration < BRIEF_DISCONNECT_THRESHOLD_MS) {
-      logger.log('[Socket] Brief disconnect — reconciling unreads', { disconnectDuration })
-      useChannelStore.getState().fetchUnreads()
-      return
-    }
-
-    // ── Long disconnect: full re-sync to catch missed data ──
-    logger.log('[Socket] Long disconnect — running full re-sync', { disconnectDuration })
-    try {
-      useAuthStore.getState().fetchChannelSyncStatus()
-      const channelStore = useChannelStore.getState()
-      channelStore.fetchChannels().then(() => {
-        const activeChannelId = channelStore.activeChannelId
-        if (activeChannelId) {
-          useChatStore.getState().fetchMessages(activeChannelId)
-        }
-        channelStore.fetchUnreads()
-      })
-    } catch (err) {
-      logger.error('[Socket] Failed to re-sync after reconnect:', err.message)
-    }
   })
 
   socket.on('auth:expired', async () => {

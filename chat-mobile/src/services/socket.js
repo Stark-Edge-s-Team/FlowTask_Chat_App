@@ -141,11 +141,8 @@ export const connectSocket = async () => {
     useChatStore.getState().setConnectionStatus('connected');
     useAuthStore.getState().refreshUser().catch(error => logger.warn('[Socket] Profile refresh failed:', error?.message));
     
-    // Join rooms for all channels
-    const channels = queryClient.client.getQueryData(queryKeys.keys.channels(workspaceId)) || [];
-    channels.forEach(ch => {
-      socket.emit('channel:join', ch._id);
-    });
+    // Server auto-joins all accessible channel rooms during handshake (socketManager.js).
+    // Skipping the client-side channel:join loop avoids 2 extra DB queries per channel per reconnect.
 
     // Restore active conversation focus after (re)connect
     try {

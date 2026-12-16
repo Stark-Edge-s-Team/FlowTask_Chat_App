@@ -42,6 +42,8 @@ export async function initQueues() {
       connection,
       concurrency: opts.concurrency || 3,
       limiter: opts.limiter || undefined,
+      // A new job wakes the blocking connection without waiting for the idle timeout.
+      drainDelay: opts.drainDelay ?? 30,
     });
 
     worker.on('failed', (job, err) => {

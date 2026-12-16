@@ -4,6 +4,7 @@ import CanvasComment from "./canvasComment.model.js";
 import canvasService from "./canvas.service.js";
 import redisClient from "../../utils/redisClient.js";
 import logger from "../../utils/logger.js";
+import { buildRoomName } from "../../config/constants.js";
 import channelRepository from "../channels/channel.repository.js";
 import { emitToUser } from "../../sockets/socketManager.js";
 
@@ -552,12 +553,12 @@ export default function registerCanvasSocket(io, socket) {
     }
   });
 
-  // ── Save For Later — notify user's other devices
+  // ── Save For Later — notify user's other devices in the same workspace
   socket.on("canvas:save-later:sync", async ({ canvasId, saved }) => {
     try {
-      if (!canvasId) return;
-      // Emit to the user's other socket connections
-      socket.broadcast.emit(saved ? "canvas:saved:later" : "canvas:unsaved:later", {
+      if (!canvasId || !socket.workspaceId) return;
+      const userRoom = buildRoomName(socket.workspaceId, 'user', userId);
+      socket.to(userRoom).emit(saved ? "canvas:saved:later" : "canvas:unsaved:later", {
         canvasId,
         userId,
       });

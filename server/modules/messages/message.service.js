@@ -1294,27 +1294,33 @@ class MessageService {
       }).select('userId unreadCount lastReadMessageId').lean();
 
       const io = getIO();
-      
+      const targetChannelId = channelId.toString();
+      const activeViewerIds = new Set();
+      if (io && workspaceId && updatedReceipts.length > 0) {
+        try {
+          const recipientRooms = updatedReceipts.map(({ userId }) =>
+            buildRoomName(workspaceId, 'user', userId.toString()));
+          // Query the union of affected recipients' rooms across the cluster.
+          const sockets = await io.in(recipientRooms).fetchSockets();
+          for (const s of sockets) {
+            const activeCh = s.activeChannelId ?? s.data?.activeChannelId;
+            const atBottom = s.activeChannelAtBottom ?? s.data?.activeChannelAtBottom;
+            if (activeCh === targetChannelId && atBottom !== false) {
+              const sid = s.data?.userId || s.userId || s.chatUser?._id?.toString?.();
+              if (sid) activeViewerIds.add(String(sid));
+            }
+          }
+        } catch (err) {
+          logger.debug('Failed to check active conversation status', {
+            channelId,
+            error: err.message,
+          });
+        }
+      }
+
       for (const receipt of updatedReceipts) {
         const userId = receipt.userId.toString();
-        
-        // Check if this user has this channel as active conversation AND is at the bottom
-        let isActiveAtBottom = false;
-        if (io && workspaceId) {
-          try {
-            const userRoom = buildRoomName(workspaceId, 'user', userId);
-            const sockets = await io.in(userRoom).fetchSockets();
-            isActiveAtBottom = sockets.some(
-              (s) => s.activeChannelId === channelId.toString() && s.activeChannelAtBottom !== false,
-            );
-          } catch (err) {
-            logger.debug('Failed to check active conversation status', { 
-              userId, 
-              channelId, 
-              error: err.message 
-            });
-          }
-        }
+        const isActiveAtBottom = activeViewerIds.has(userId);
         
         if (isActiveAtBottom) {
           // User is viewing this channel at the bottom — auto-mark as read

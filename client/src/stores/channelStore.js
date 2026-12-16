@@ -34,6 +34,9 @@ function normalizeChannel(ch) {
   return { ...ch, _id: toStringId(ch._id) ?? ch._id }
 }
 
+// Module-level in-flight dedupe map (never persisted to localStorage)
+const _inFlightChannels = new Map()
+
 export const useChannelStore = create(
   persist(
     (set, get) => ({
@@ -74,35 +77,56 @@ export const useChannelStore = create(
   },
 
   fetchChannels: async (overrideWorkspaceId = null) => {
-    // Dynamic import avoids circular dependency with workspaceStore
-    let workspaceId = overrideWorkspaceId
-    if (!workspaceId) {
-      const { useWorkspaceStore } = await import('./workspaceStore')
-      workspaceId = useWorkspaceStore.getState().activeWorkspaceId
-    }
-    if (!workspaceId) return
-    set({ isLoading: true })
-    try {
-      const options = overrideWorkspaceId
-        ? { headers: { 'X-Workspace-Id': overrideWorkspaceId } }
-        : undefined
-      const { data } = await channelAPI.list(options)
-      // Normalise every channel so _id is always a plain string
-      const channels = (data.data.channels || []).map(normalizeChannel)
-      get().setChannels(channels)
-      set({ isLoading: false })
-      get().fetchUnreads()
-      get().fetchCategories()
-      get().fetchDepartments()
-    } catch (error) {
-      set({ isLoading: false })
-      logger.error('Failed to fetch channels:', error)
-    }
+    const { useWorkspaceStore } = await import('./workspaceStore')
+    const activeWorkspaceId = useWorkspaceStore.getState().activeWorkspaceId
+    const workspaceId = overrideWorkspaceId || activeWorkspaceId
+    if (!workspaceId || workspaceId !== activeWorkspaceId) return
+    const identity = state => state.user?._id ?? state.user?.id ?? state.accessToken
+    const viewer = identity(useAuthStore.getState())
+    const previous = _inFlightChannels.get(workspaceId)
+    if (previous?.isCurrent()) return previous.promise
+
+    let obsolete = false
+    const stopWorkspace = useWorkspaceStore.subscribe(state => {
+      if (state.activeWorkspaceId !== workspaceId) obsolete = true
+    })
+    const stopSession = useAuthStore.subscribe(state => {
+      if (identity(state) !== viewer || !state.accessToken) obsolete = true
+    })
+    const request = { isCurrent: () => !obsolete }
+    const options = { headers: { 'X-Workspace-Id': workspaceId } }
+    request.promise = Promise.resolve().then(async () => {
+      if (obsolete) return
+      set({ isLoading: true })
+      try {
+        const { data } = await channelAPI.list(options)
+        if (obsolete) return
+        const channels = (data.data.channels || []).map(normalizeChannel)
+        get().setChannels(channels)
+        set({ isLoading: false })
+        await Promise.all([
+          get().fetchUnreads(request.isCurrent),
+          get().fetchCategories(request.isCurrent),
+          get().fetchDepartments(request.isCurrent),
+        ])
+      } catch (error) {
+        if (obsolete) return
+        set({ isLoading: false })
+        logger.error('Failed to fetch channels:', error)
+      }
+    }).finally(() => {
+      stopWorkspace()
+      stopSession()
+      if (_inFlightChannels.get(workspaceId) === request) _inFlightChannels.delete(workspaceId)
+    })
+    _inFlightChannels.set(workspaceId, request)
+    return request.promise
   },
   
-  fetchCategories: async () => {
+  fetchCategories: async (isCurrent = () => true) => {
     try {
       const { data } = await categoryAPI.list();
+      if (!isCurrent()) return;
       set({ categories: normalizeCategoryAssignments(data.data || []) });
     } catch (err) {
       logger.error('Failed to fetch categories:', err);
@@ -142,19 +166,21 @@ export const useChannelStore = create(
     }
   },
 
-  fetchDepartments: async () => {
+  fetchDepartments: async (isCurrent = () => true) => {
     try {
       const { data } = await categoryAPI.getDepartments();
+      if (!isCurrent()) return;
       set({ departments: data.data || [] });
     } catch (err) {
       logger.error('Failed to fetch departments:', err);
     }
   },
 
-  fetchUnreads: async () => {
+  fetchUnreads: async (isCurrent = () => true) => {
     const requestStartedAt = Date.now()
     try {
       const { data } = await readReceiptAPI.getUnread()
+      if (!isCurrent()) return
       const unreads = {}
       const lastReadByChannel = {}
       const channelsUpdates = {} // Collect fresh timestamps from unread receipts

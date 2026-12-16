@@ -304,6 +304,7 @@ export async function initializeSocket(httpServer, corsOptions) {
     const userRoom = buildRoomName(wsId, 'user', userId);
     socket.join(userRoom);
     socket.join(`huddle:user:${userId}`);
+    socket.join(`user:${userId}:notifications`);
     
     // Workspace-scoped room for workspace-wide broadcasts
     const workspaceRoom = `ws:${wsId}:workspace`;
@@ -372,9 +373,9 @@ export async function initializeSocket(httpServer, corsOptions) {
       avatar: currentUser ? currentUser.avatar : user.avatar,
     };
     const presenceEvent = currentUser?.onlineStatus === 'away' ? SOCKET_EVENTS.USER_AWAY : SOCKET_EVENTS.USER_ONLINE;
-    for (const channelId of initialChannelIds) {
-      const chRoom = buildRoomName(wsId, 'channel', channelId);
-      io.to(chRoom).emit(presenceEvent, presencePayload);
+    if (initialChannelIds.length > 0) {
+      const chRooms = [...new Set(initialChannelIds.map((channelId) => buildRoomName(wsId, 'channel', channelId)))];
+      io.to(chRooms).emit(presenceEvent, presencePayload);
     }
 
     // ─── Client Events (with rate limiting) ──────────────────────────
@@ -623,9 +624,9 @@ export async function initializeSocket(httpServer, corsOptions) {
       const event = status === 'away' ? SOCKET_EVENTS.USER_AWAY : SOCKET_EVENTS.USER_ONLINE;
       const payload = { userId, name: user.name };
 
-      for (const channelId of initialChannelIds) {
-        const chRoom = wsId ? buildRoomName(wsId, 'channel', channelId) : `channel-${channelId}`;
-        socket.to(chRoom).emit(event, payload);
+      if (initialChannelIds.length > 0) {
+        const chRooms = [...new Set(initialChannelIds.map((channelId) => (wsId ? buildRoomName(wsId, 'channel', channelId) : `channel-${channelId}`)))];
+        socket.to(chRooms).emit(event, payload);
       }
     });
 
@@ -648,9 +649,9 @@ export async function initializeSocket(httpServer, corsOptions) {
         }
 
         // Broadcast offline to OLD workspace channels
-        for (const channelId of initialChannelIds) {
-          const chRoom = wsId ? buildRoomName(wsId, 'channel', channelId) : `channel-${channelId}`;
-          socket.to(chRoom).emit(SOCKET_EVENTS.USER_OFFLINE, {
+        if (initialChannelIds.length > 0) {
+          const oldChRooms = [...new Set(initialChannelIds.map((channelId) => (wsId ? buildRoomName(wsId, 'channel', channelId) : `channel-${channelId}`)))];
+          socket.to(oldChRooms).emit(SOCKET_EVENTS.USER_OFFLINE, {
             userId,
             flowTaskUserId: user.flowTaskUserId,
           });
@@ -659,7 +660,7 @@ export async function initializeSocket(httpServer, corsOptions) {
         // Leave all current rooms (except personal socket room)
         const currentRooms = Array.from(socket.rooms);
         for (const room of currentRooms) {
-          if (room !== socket.id && room !== `huddle:user:${userId}`) {
+          if (room !== socket.id && room !== `huddle:user:${userId}` && room !== `user:${userId}:notifications`) {
             socket.leave(room);
           }
         }
@@ -707,9 +708,9 @@ export async function initializeSocket(httpServer, corsOptions) {
         };
         const freshUser = await userRepository.findById(userId);
         const presenceEvent = freshUser?.onlineStatus === 'away' ? SOCKET_EVENTS.USER_AWAY : SOCKET_EVENTS.USER_ONLINE;
-        for (const channelId of initialChannelIds) {
-          const chRoom = buildRoomName(newWorkspaceId, 'channel', channelId);
-          io.to(chRoom).emit(presenceEvent, onlinePayload);
+        if (initialChannelIds.length > 0) {
+          const newChRooms = [...new Set(initialChannelIds.map((channelId) => buildRoomName(newWorkspaceId, 'channel', channelId)))];
+          io.to(newChRooms).emit(presenceEvent, onlinePayload);
         }
 
         socket.emit('workspace:switched', { workspaceId: newWorkspaceId });
@@ -731,6 +732,10 @@ export async function initializeSocket(httpServer, corsOptions) {
         const cid = String(channelId);
         socket.activeChannelId = cid;
         socket.activeChannelAtBottom = atBottom !== false;
+        if (socket.data) {
+          socket.data.activeChannelId = cid;
+          socket.data.activeChannelAtBottom = atBottom !== false;
+        }
         await userRepository.update(userId, {
           'chatPreferences.activeWindowChannel': cid,
         });
@@ -745,6 +750,10 @@ export async function initializeSocket(httpServer, corsOptions) {
       try {
         socket.activeChannelId = null;
         socket.activeChannelAtBottom = true;
+        if (socket.data) {
+          socket.data.activeChannelId = null;
+          socket.data.activeChannelAtBottom = true;
+        }
         await userRepository.update(userId, {
           'chatPreferences.activeWindowChannel': null,
         });
@@ -854,9 +863,9 @@ export async function initializeSocket(httpServer, corsOptions) {
           flowTaskUserId: user.flowTaskUserId,
           lastSeenAt: updatedUser.lastSeenAt,
         };
-        for (const channelId of currentChannelIds) {
-          const chRoom = wsId ? buildRoomName(wsId, 'channel', channelId) : `channel-${channelId}`;
-          io.to(chRoom).emit(SOCKET_EVENTS.USER_OFFLINE, offlinePayload);
+        if (currentChannelIds.length > 0) {
+          const chRooms = [...new Set(currentChannelIds.map((channelId) => (wsId ? buildRoomName(wsId, 'channel', channelId) : `channel-${channelId}`)))];
+          io.to(chRooms).emit(SOCKET_EVENTS.USER_OFFLINE, offlinePayload);
         }
       }
     });
@@ -966,29 +975,20 @@ export function emitToUser(userId, event, data, workspaceId) {
   if (!io) return;
   const room = resolveScopedRoom(workspaceId, 'user', userId, 'emitToUser');
 
-  // Primary: emit to the workspace-scoped personal room (if available)
+  // Primary: emit to the workspace-scoped personal room (every connected socket
+  // for this user in the workspace joins it during handshake and workspace:switch).
   if (room) {
     io.to(room).emit(event, data);
-  } else {
-    logger.warn('emitToUser: workspace-scoped room not resolved, using per-socket fallback', { userId, workspaceId });
+    return;
   }
 
-  // Fallback: ensure delivery to any connected sockets for this user
-  // by iterating connected sockets and emitting directly to matching sockets.
-  // This covers cases where workspaceId is missing or the user's active tab
-  // is joined to a different workspace room.
+  logger.warn('emitToUser: workspace-scoped room not resolved, using per-socket fallback', { userId, workspaceId });
   (async () => {
     try {
       const sockets = await io.fetchSockets();
       for (const sock of sockets) {
         const sockUserId = sock.data?.userId || sock.chatUser?._id?.toString?.();
         if (sockUserId !== String(userId)) continue;
-        // The same identity can have a tab in another tenant. An event for a
-        // workspace must never fall back to those sockets. Socket.data also
-        // survives fetchSockets across the Redis adapter.
-        if (workspaceId && String(sock.data?.workspaceId || sock.workspaceId || '') !== String(workspaceId)) continue;
-        // Skip sockets that already received the emit via the room emit
-        if (room && sock.rooms && sock.rooms.has(room)) continue;
         try {
           sock.emit(event, data);
         } catch (err) {
@@ -1008,22 +1008,10 @@ export function emitToUser(userId, event, data, workspaceId) {
  */
 export function emitNotificationToUser(userId, event, data, workspaceId) {
   if (!io) return;
+  const globalUserRoom = `user:${userId}:notifications`;
   const room = resolveScopedRoom(workspaceId, 'user', userId, 'emitNotificationToUser');
-  if (room) io.to(room).emit(event, data);
-
-  (async () => {
-    try {
-      const sockets = await io.fetchSockets();
-      for (const sock of sockets) {
-        const sockUserId = sock.data?.userId || sock.chatUser?._id?.toString?.();
-        if (sockUserId !== String(userId)) continue;
-        if (room && sock.rooms?.has(room)) continue;
-        try { sock.emit(event, data); } catch { /* best effort */ }
-      }
-    } catch (err) {
-      logger.warn('emitNotificationToUser socket iteration failed', { userId, error: err?.message });
-    }
-  })();
+  const rooms = room ? [room, globalUserRoom] : [globalUserRoom];
+  io.to(rooms).emit(event, data);
 }
 
 /**
