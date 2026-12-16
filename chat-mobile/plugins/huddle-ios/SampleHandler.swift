@@ -75,19 +75,19 @@ final class SampleHandler: RPBroadcastSampleHandler {
     lock.lock(); let running = active; lock.unlock()
     guard running, let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
     guard openSocket() else { fail("TaskChat could not connect to the Huddle. Reopen TaskChat and share again."); return }
-    // Downscale high-DPI Retina frames (max 1280px on longest edge) to stay well
-    // below the iOS 50 MB Broadcast Upload Extension Jetsam memory limit.
+    // Downscale high-DPI Retina frames (max 1920px on longest edge) to preserve text
+    // sharpness while staying below the iOS 50 MB Broadcast Upload Extension Jetsam limit.
     let rawImage = CIImage(cvPixelBuffer: buffer)
     let rawWidth = rawImage.extent.width
     let rawHeight = rawImage.extent.height
-    let maxDimension: CGFloat = 1280.0
+    let maxDimension: CGFloat = 1920.0
     let longest = max(rawWidth, rawHeight)
     let scale = longest > maxDimension ? (maxDimension / longest) : 1.0
     let image = scale < 1.0 ? rawImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale)) : rawImage
     let outWidth = max(1, Int(image.extent.width.rounded()))
     let outHeight = max(1, Int(image.extent.height.rounded()))
     let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
-    guard var jpeg = imageContext.jpegRepresentation(of: image, colorSpace: CGColorSpaceCreateDeviceRGB(), options: [quality: 0.72]) else { return }
+    guard var jpeg = imageContext.jpegRepresentation(of: image, colorSpace: CGColorSpaceCreateDeviceRGB(), options: [quality: 0.85]) else { return }
     // The native receiver initially reads 10 KiB before learning the body size.
     // A legal JPEG comment keeps tiny/blank frames above that boundary, so a
     // coalesced socket read cannot accidentally consume the next frame header.

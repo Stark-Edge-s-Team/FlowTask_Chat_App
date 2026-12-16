@@ -1,4 +1,4 @@
-const codecs=[{kind:'audio',mimeType:'audio/opus',clockRate:48000,channels:2},{kind:'video',mimeType:'video/VP8',clockRate:90000,parameters:{'x-google-start-bitrate':600}}];
+const codecs=[{kind:'audio',mimeType:'audio/opus',clockRate:48000,channels:2},{kind:'video',mimeType:'video/VP8',clockRate:90000,parameters:{'x-google-start-bitrate':1200}}];
 export class MediaRooms {
   constructor({workers,maxRooms=64,maxPeers=60,broadcast=()=>{}}){if(!Number.isInteger(maxPeers)||maxPeers<2||maxPeers>60)throw new Error('Invalid meeting capacity');this.workers=workers;this.maxRooms=maxRooms;this.maxPeers=maxPeers;this.broadcast=broadcast;this.rooms=new Map();this.pending=new Map();this.draining=false;}
   key(claims){return `${claims.workspaceId}:${claims.huddleId}`;}
@@ -24,7 +24,7 @@ export class MediaRooms {
     if(operation==='list')return this.producers(peer);
     if(operation==='transport') {
       if(!['send','recv'].includes(data.direction) || [...peer.transports.values()].some(t=>t.appData.direction===data.direction))throw new Error('Invalid or duplicate transport');
-      const transport=await room.router.createWebRtcTransport({webRtcServer:room.slot.server,enableUdp:true,enableTcp:true,preferUdp:true,initialAvailableOutgoingBitrate:800000,appData:{direction:data.direction}});
+      const transport=await room.router.createWebRtcTransport({webRtcServer:room.slot.server,enableUdp:true,enableTcp:true,preferUdp:true,initialAvailableOutgoingBitrate:1500000,appData:{direction:data.direction}});
       if(peer.closed){transport.close();throw new Error('Media session closed');}peer.transports.set(transport.id,transport);
       transport.on('dtlsstatechange',state=>{if(state==='closed')transport.close();});
       return {id:transport.id,iceParameters:transport.iceParameters,iceCandidates:transport.iceCandidates,dtlsParameters:transport.dtlsParameters};

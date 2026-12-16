@@ -1,7 +1,7 @@
 import {releaseStream} from '../features/huddle/services/releaseStream';
 // TaskChat-owned signaling; the library only implements local WebRTC transports.
 import {HuddleAudioMixer} from "../features/huddle/services/audioMixer.service";
-import {SCREEN_ENCODING} from '../features/huddle/services/screenQuality.service';
+import {configureScreenSender,SCREEN_ENCODING} from '../features/huddle/services/screenQuality.service';
 import {huddleLogger} from '../features/huddle/utils/huddle.logger';
 export class HuddleSfuController {
   constructor({onUpdate,onLocalEnded=()=>{},onScreenStopped=()=>{},AudioMixer=HuddleAudioMixer}){this.audioMixer=new AudioMixer();this.update=onUpdate;this.onLocalEnded=onLocalEnded;this.onScreenStopped=onScreenStopped;this.epoch=0;this.mediaMode='sfu';this.consumers=new Map();this.consumerStreams=new WeakMap();this.stream=null;this.context=null;this.audioMuteQueue=Promise.resolve();}
@@ -32,7 +32,7 @@ export class HuddleSfuController {
       if(liveCameraTrack)this.cameraProducer=await this.send.produce({track:liveCameraTrack,appData:{source:'camera'},stopTracks:false});
       else{releaseStream(this.cameraStream);this.cameraStream=null;this.update({localCameraStream:null});}
     }
-    if(this.screenStream && this.screenStream.getVideoTracks().some(t=>t.readyState!=='ended'))this.screenProducer=await this.send.produce({track:this.screenStream.getVideoTracks()[0],appData:{source:'screen'},encodings:[{...SCREEN_ENCODING}],codecOptions:{videoGoogleStartBitrate:2000},stopTracks:false});
+    if(this.screenStream && this.screenStream.getVideoTracks().some(t=>t.readyState!=='ended')){this.screenProducer=await this.send.produce({track:this.screenStream.getVideoTracks()[0],appData:{source:'screen'},encodings:[{...SCREEN_ENCODING}],codecOptions:{videoGoogleStartBitrate:2000},stopTracks:false});configureScreenSender(this.screenProducer.rtpSender).catch(error=>huddleLogger.debug('SCREEN_QUALITY_UNAVAILABLE',{message:error.message}));}
     this.live(epoch);this.initialized=true;
     const changed=()=>this.requestRefresh(epoch);socket.on('media:changed',changed);changed();this.update({notice:null,error:null});
   }
@@ -104,7 +104,7 @@ export class HuddleSfuController {
         else {const old=this.audioProducer;this.audioProducer=null;old.close();await this.request('close-producer',{producerId:old.id});}
       } else if(track){const producer=await this.send.produce({track,appData:{source:'microphone'},stopTracks:false,zeroRtpOnPause:true});if(this.epoch!==epoch){producer.close();throw new Error('Media session changed');}if(this.muted)producer.pause();this.audioProducer=producer;}
       this.live(epoch);
-      if(stream){const producer=await this.send.produce({track:stream.getVideoTracks()[0],appData:{source:'screen'},encodings:[{...SCREEN_ENCODING}],codecOptions:{videoGoogleStartBitrate:2000},stopTracks:false});if(this.epoch!==epoch){producer.close();throw new Error('Media session changed');}this.screenProducer=producer;this.screenStream=stream;}
+      if(stream){const producer=await this.send.produce({track:stream.getVideoTracks()[0],appData:{source:'screen'},encodings:[{...SCREEN_ENCODING}],codecOptions:{videoGoogleStartBitrate:2000},stopTracks:false});if(this.epoch!==epoch){producer.close();throw new Error('Media session changed');}this.screenProducer=producer;this.screenStream=stream;configureScreenSender(producer.rtpSender).catch(error=>huddleLogger.debug('SCREEN_QUALITY_UNAVAILABLE',{message:error.message}));}
       this.update({localScreenStream:this.screenStream});
     } catch(error) {
       if(this.epoch===epoch){this.audioMixer.stop();const microphone=this.stream?.getAudioTracks()[0];if(this.audioProducer && microphone){microphone.enabled=!this.muted;await this.audioProducer.replaceTrack({track:microphone}).catch(()=>{});if(this.muted)this.audioProducer.pause();}else if(this.audioProducer){const old=this.audioProducer;this.audioProducer=null;old.close();await this.request('close-producer',{producerId:old.id}).catch(()=>{});}}
@@ -121,7 +121,7 @@ export class HuddleSfuController {
         const report=await target.getStats();
         for(const entry of report.values()){
           if((entry.type==='outbound-rtp' || entry.type==='inbound-rtp') && entry.kind==='video'){
-            bucket.push({...meta,bytesSent:entry.bytesSent,bytesReceived:entry.bytesReceived,framesEncoded:entry.framesEncoded,framesDecoded:entry.framesDecoded,frameWidth:entry.frameWidth,frameHeight:entry.frameHeight,packetsLost:entry.packetsLost});
+            bucket.push({...meta,bytesSent:entry.bytesSent,bytesReceived:entry.bytesReceived,framesEncoded:entry.framesEncoded,framesDecoded:entry.framesDecoded,framesPerSecond:entry.framesPerSecond,frameWidth:entry.frameWidth,frameHeight:entry.frameHeight,qualityLimitationReason:entry.qualityLimitationReason,packetsLost:entry.packetsLost});
           }
         }
       }catch(error){huddleLogger.debug('VIDEO_STATS_ERROR',{message:error.message});}

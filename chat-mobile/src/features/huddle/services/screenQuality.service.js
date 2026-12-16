@@ -1,10 +1,10 @@
 import { Dimensions, PixelRatio, Platform } from 'react-native';
 
 // Favor readable text over frame rate while staying within mobile hardware encoder limits.
-export const SCREEN_CAPTURE_VIDEO = {width:{ideal:1280},height:{ideal:720},frameRate:{ideal:15,max:15}};
-export const SCREEN_MAX_BITRATE = 2_500_000;
+export const SCREEN_CAPTURE_VIDEO = {width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:15,max:15}};
+export const SCREEN_MAX_BITRATE = 4_000_000;
 export const SCREEN_ENCODING = {maxBitrate:SCREEN_MAX_BITRATE,maxFramerate:15,scaleResolutionDownBy:1};
-export const ANDROID_SCREEN_MAX_DIMENSION = 1280;
+export const ANDROID_SCREEN_MAX_DIMENSION = 1920;
 
 export function getAndroidScreenScale(widthPx, heightPx, maxDimension = ANDROID_SCREEN_MAX_DIMENSION) {
   const longest = Math.max(Number(widthPx) || 0, Number(heightPx) || 0);

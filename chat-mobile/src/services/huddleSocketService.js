@@ -2,7 +2,7 @@ import {AppState,NativeModules,NativeEventEmitter} from 'react-native';
 import {useHuddleStore} from '../stores/huddleStore';
 import {useHuddleAudioStore} from '../stores/huddleAudioStore';
 import {useHuddleUiStore} from '../stores/huddleUiStore';
-import {bindHuddleAudio,retryHuddleAudio} from './huddleAudioService';
+import {bindHuddleAudio,pauseHuddleCameraForBackground,refreshHuddleCamera,retryHuddleAudio} from './huddleAudioService';
 import {createHuddleNetworkRecovery} from './huddleNetworkRecovery';
 import {disposeSharedNotesSession} from '../features/huddle/services/sharedNotes.service';
 
@@ -43,13 +43,18 @@ export function bindHuddleSocket(socket,getWorkspaceId){
     }finally{pending=false;}};
   const releaseAudio=bindHuddleAudio(socket);
   socket.on('huddle:state',state);socket.on('huddle:host-changed',hostChanged);socket.on('huddle:invitation',invitation);socket.on('connect',connected);socket.on('disconnect',disconnected);
+  let wasBackgrounded=false;
   const app=AppState.addEventListener('change',value=>{
+    if(value==='background'){wasBackgrounded=true;pauseHuddleCameraForBackground();return;}
     if(value==='active'){
+      const returnedFromBackground=wasBackgrounded;
+      wasBackgrounded=false;
       if(!socket.connected)socket.connect();
       if(useHuddleStore.getState().session){
         const connection=useHuddleAudioStore.getState().connection;
         if(recovery.active || !['connected','waiting'].includes(connection))recovery.reconnect();
         else if(socket.connected)heartbeat();
+        if(returnedFromBackground)refreshHuddleCamera();
       }
     }
   });

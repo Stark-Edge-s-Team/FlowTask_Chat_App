@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -13,6 +13,12 @@ export const MIN_SCREEN_ZOOM = 1;
 export const MAX_SCREEN_ZOOM = 4;
 export const SCREEN_ZOOM_STEP = 0.5;
 export const DOUBLE_TAP_SCREEN_ZOOM = 2;
+export const MAX_NATIVE_RENDER_SCALE = 2.5;
+
+export function getNativeRenderScale(zoom, maxRenderScale = MAX_NATIVE_RENDER_SCALE) {
+  if (!Number.isFinite(zoom) || zoom <= 1.05) return 1;
+  return Math.min(Math.round(zoom * 10) / 10, maxRenderScale);
+}
 
 export function clampZoom(value, min = MIN_SCREEN_ZOOM, max = MAX_SCREEN_ZOOM) {
   'worklet';
@@ -76,6 +82,13 @@ function ZoomableScreenShare({
 
   const containerWidth = useSharedValue(0);
   const containerHeight = useSharedValue(0);
+
+  const renderScale = useMemo(() => getNativeRenderScale(zoomDisplay), [zoomDisplay]);
+  const renderScaleShared = useSharedValue(1);
+
+  useLayoutEffect(() => {
+    renderScaleShared.value = renderScale;
+  }, [renderScale, renderScaleShared]);
 
   const syncZoomDisplay = useCallback((nextScale) => {
     setZoomDisplay(Math.round(nextScale * 10) / 10);
@@ -328,7 +341,7 @@ function ZoomableScreenShare({
     transform: [
       { translateX: translateX.value },
       { translateY: translateY.value },
-      { scale: scale.value },
+      { scale: scale.value / (renderScaleShared.value || 1) },
     ],
   }));
 
@@ -353,7 +366,19 @@ function ZoomableScreenShare({
             ]}
             testID={`${testIDPrefix}-content`}
           >
-            {children}
+            <View
+              style={
+                containerSize.width > 0 && containerSize.height > 0
+                  ? {
+                      width: containerSize.width * renderScale,
+                      height: containerSize.height * renderScale,
+                    }
+                  : styles.innerFill
+              }
+              testID={`${testIDPrefix}-render-surface`}
+            >
+              {children}
+            </View>
           </Animated.View>
         </GestureDetector>
       </View>
@@ -415,6 +440,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   content: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'visible',
+  },
+  innerFill: {
     flex: 1,
     width: '100%',
     height: '100%',

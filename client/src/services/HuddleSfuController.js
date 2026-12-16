@@ -1,6 +1,6 @@
 // TaskChat-owned signaling; the library only implements local WebRTC transports.
 import {HuddleAudioMixer} from "../features/huddle/services/audioMixer.service";
-import {SCREEN_ENCODING} from '../features/huddle/services/screenQuality.service';
+import {configureScreenSender,SCREEN_ENCODING} from '../features/huddle/services/screenQuality.service';
 export class HuddleSfuController {
   constructor({onUpdate,onLocalEnded=()=>{},onScreenStopped=()=>{},AudioMixer=HuddleAudioMixer}){this.audioMixer=new AudioMixer();this.update=onUpdate;this.onLocalEnded=onLocalEnded;this.onScreenStopped=onScreenStopped;this.epoch=0;this.mediaMode='sfu';this.consumers=new Map();this.consumerStreams=new WeakMap();this.stream=null;this.context=null;}
   begin({stream,channelId,sessionId}){this.stop();this.stream=stream;this.context={channelId,sessionId};this.muted=false;for(const track of stream.getAudioTracks())track.onended=()=>{this.setMuted(true);this.onLocalEnded(channelId);};this.update({connection:'preparing',localMicrophoneStream:stream,error:null});}
@@ -78,6 +78,7 @@ export class HuddleSfuController {
       let createdAudio;
       try{
         await this.screenProducer.replaceTrack({track:stream.getVideoTracks()[0]});
+        configureScreenSender(this.screenProducer.rtpSender).catch(()=>{});
         if(this.audioProducer && outgoing)await this.audioProducer.replaceTrack({track:outgoing});
         else if(!this.audioProducer && outgoing){createdAudio=await this.send.produce({track:outgoing,appData:{source:'microphone'},stopTracks:false});this.live(epoch);this.audioProducer=createdAudio;}
         else if(this.audioProducer && !outgoing){const old=this.audioProducer;this.audioProducer=null;old.close();await this.request('close-producer',{producerId:old.id});}
@@ -95,7 +96,7 @@ export class HuddleSfuController {
         else {const old=this.audioProducer;this.audioProducer=null;old.close();await this.request('close-producer',{producerId:old.id});}
       } else if(track){const producer=await this.send.produce({track,appData:{source:'microphone'},stopTracks:false});if(this.epoch!==epoch){producer.close();throw new Error('Media session changed');}this.audioProducer=producer;}
       this.live(epoch);
-      if(stream){const producer=await this.send.produce({track:stream.getVideoTracks()[0],appData:{source:'screen'},encodings:[{...SCREEN_ENCODING}],codecOptions:{videoGoogleStartBitrate:2000},stopTracks:false});if(this.epoch!==epoch){producer.close();throw new Error('Media session changed');}this.screenProducer=producer;this.screenStream=stream;}
+      if(stream){const producer=await this.send.produce({track:stream.getVideoTracks()[0],appData:{source:'screen'},encodings:[{...SCREEN_ENCODING}],codecOptions:{videoGoogleStartBitrate:2000},stopTracks:false});if(this.epoch!==epoch){producer.close();throw new Error('Media session changed');}this.screenProducer=producer;this.screenStream=stream;configureScreenSender(producer.rtpSender).catch(()=>{});}
       this.update({localScreenStream:this.screenStream});
     } catch(error) {
       if(this.epoch===epoch){this.audioMixer.stop();const microphone=this.stream?.getAudioTracks()[0];if(this.audioProducer && microphone)await this.audioProducer.replaceTrack({track:microphone}).catch(()=>{});else if(this.audioProducer){const old=this.audioProducer;this.audioProducer=null;old.close();await this.request('close-producer',{producerId:old.id}).catch(()=>{});}}
