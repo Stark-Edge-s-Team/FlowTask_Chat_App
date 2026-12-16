@@ -1,5 +1,10 @@
-export const MAX_ACTIVE_SCREEN_SHARES=1;
+export const DEFAULT_MAX_ACTIVE_SCREEN_SHARES=1;
+export const MULTI_MAX_ACTIVE_SCREEN_SHARES=2;
+export const MAX_ACTIVE_SCREEN_SHARES=DEFAULT_MAX_ACTIVE_SCREEN_SHARES;
 export const SCREEN_ANNOTATION_HISTORY=1500;
+export function getScreenSharingLimit(huddle){
+  return huddle?.allowMultipleScreenSharing ? MULTI_MAX_ACTIVE_SCREEN_SHARES : DEFAULT_MAX_ACTIVE_SCREEN_SHARES;
+}
 export function screenShareMetadata(value){
   if(!value || typeof value!=='object' || !/^[a-zA-Z0-9-]{1,80}$/.test(value.id || '') ||
     !['active','paused'].includes(value.state) || !['screen','window','browser'].includes(value.sourceType) ||

@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {ForbiddenError, NotFoundError, ValidationError} from '../../middleware/errorHandler.js';
 import {verifiesSessionProof} from './huddleSessionProof.js';
 import {updateSharedNotes} from './huddleNotesCollaboration.js';
-import {MAX_ACTIVE_SCREEN_SHARES,screenShareMetadata} from './huddleScreenPolicy.js';
+import {getScreenSharingLimit,screenShareMetadata} from './huddleScreenPolicy.js';
 const GRACE=30000, RECONNECT_GRACE=300000, LEASE=60000;
 const publicState = state => ({huddle:state.huddle, revision:state.revision,
   ...(state.notesDocument?{notesDocument:state.notesDocument}:{}),
@@ -98,7 +98,7 @@ export function createHuddleEngine({authorize,repository,presence,publish,notify
       // A request on the authenticated, already-bound socket is direct proof
       // of liveness. Renew before pruning; otherwise the heartbeat that should
       // save a delayed lease can itself remove its participant.
-      const liveActions=['heartbeat','invite','hand','reaction','notes','notes-sync','notes-edit','notes-typing','notes-save','screen-state','camera-state','audio-ready','audio-state','audio-config'];
+      const liveActions=['heartbeat','invite','hand','reaction','notes','notes-sync','notes-edit','notes-typing','notes-save','screen-state','screen-sharing-policy','camera-state','audio-ready','audio-state','audio-config'];
       if(liveActions.includes(action)){
         const caller=state.participants.find(p=>p.socketId===context.socketId && p.userId===String(context.user._id));
         if(caller?.connection==='connected')caller.expiresAt=now()+LEASE;
@@ -175,7 +175,7 @@ export function createHuddleEngine({authorize,repository,presence,publish,notify
         participant.socketId=context.socketId; participant.expiresAt=now()+LEASE;
         state.emptySince=null;
         input.session={id:participant.id,secret:participant.secret};
-      } else if(['invite','hand','reaction','notes','notes-sync','notes-edit','notes-typing','notes-save','screen-state','camera-state','audio-ready','audio-state','audio-config','signal'].includes(action)) {
+      } else if(['invite','hand','reaction','notes','notes-sync','notes-edit','notes-typing','notes-save','screen-state','screen-sharing-policy','camera-state','audio-ready','audio-state','audio-config','signal'].includes(action)) {
         const sender=state.participants.find(p=>p.socketId===context.socketId && p.userId===String(context.user._id));
         if(!state.huddle || !sender || sender.connection!=='connected') throw membershipError(new ForbiddenError('Join this huddle before using audio'),state,context,cached);
         if(action==='invite') {
@@ -211,11 +211,37 @@ export function createHuddleEngine({authorize,repository,presence,publish,notify
         } else if(action==='screen-state') {
           if(!sender.audioReady || typeof input.sharing!=='boolean')throw new ValidationError('Invalid screen sharing state');
           if(!input.sharing && input.shareId && sender.screenShare?.id!==input.shareId)return publicState(state);
+          if(!input.sharing && !sender.screenSharing)return publicState(state);
           if(input.previousShareId && sender.screenShare?.id!==input.previousShareId)throw new ValidationError('Screen-share session changed');
-          if(input.sharing && state.participants.filter(p=>p!==sender && p.screenSharing).length>=MAX_ACTIVE_SCREEN_SHARES)throw new ValidationError('Someone is already sharing a screen');
+          if(input.sharing && !input.previousShareId && sender.screenSharing && sender.screenShare?.id && sender.screenShare.id===input.screenShare?.id) {
+            return publicState(state);
+          }
+          const limit=getScreenSharingLimit(state.huddle);
+          const otherActiveCount=state.participants.filter(p=>p!==sender && p.screenSharing).length;
+          if(input.sharing && !sender.screenSharing && otherActiveCount>=limit) {
+            throw new ValidationError(limit===1?'Someone is already sharing a screen':'Maximum of 2 simultaneous screen shares reached');
+          }
+          if(input.sharing && otherActiveCount>=2) {
+            throw new ValidationError('Maximum of 2 simultaneous screen shares reached');
+          }
           if(input.sharing && input.screenShare)sender.screenShare=screenShareMetadata(input.screenShare);
           if(!input.sharing)delete sender.screenShare;
           sender.screenSharing=input.sharing;changed=true;
+        } else if(action==='screen-sharing-policy') {
+          const currentHostId=String(state.huddle.hostId || state.huddle.startedBy || '');
+          if(String(context.user._id)!==currentHostId)throw new ForbiddenError('Only the Huddle Host can change screen sharing permissions');
+          if(typeof input.allowMultipleScreenSharing!=='boolean')throw new ValidationError('Invalid screen sharing permission setting');
+          const allowMultiple=input.allowMultipleScreenSharing;
+          const maxConcurrent=allowMultiple?2:1;
+          if(Boolean(state.huddle.allowMultipleScreenSharing)!==allowMultiple || Number(state.huddle.maxConcurrentScreenShares || 1)!==maxConcurrent) {
+            if(repository.screenSharingPolicy) {
+              const updated=await repository.screenSharingPolicy(state.huddle._id,allowMultiple,maxConcurrent);
+              if(updated)state.huddle=updated;
+            }
+            state.huddle.allowMultipleScreenSharing=allowMultiple;
+            state.huddle.maxConcurrentScreenShares=maxConcurrent;
+            changed=true;
+          }
         } else if(action==='camera-state') {
           if(!sender.audioReady || typeof input.enabled!=='boolean')throw new ValidationError('Invalid camera state');
           sender.cameraOn=input.enabled;changed=true;
@@ -258,6 +284,8 @@ export function createHuddleEngine({authorize,repository,presence,publish,notify
         state.huddle=null; state.participants=[]; changed=true;endingReason='EXPLICIT_END';
       }
       if(state.huddle) {
+        if(typeof state.huddle.allowMultipleScreenSharing!=='boolean')state.huddle.allowMultipleScreenSharing=false;
+        if(!Number.isInteger(state.huddle.maxConcurrentScreenShares))state.huddle.maxConcurrentScreenShares=state.huddle.allowMultipleScreenSharing?2:1;
         const currentHostId=String(state.huddle.hostId || state.huddle.startedBy || '');
         if(!state.huddle.hostId && currentHostId) state.huddle.hostId=currentHostId;
         const hostConnected=currentHostId && state.participants.some(p=>String(p.userId)===currentHostId && p.connection==='connected');

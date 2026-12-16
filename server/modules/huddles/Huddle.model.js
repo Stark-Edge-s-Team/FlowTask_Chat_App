@@ -13,6 +13,8 @@ const schema = new mongoose.Schema({
   presenceCheckpoint: {type:mongoose.Schema.Types.Mixed,select:false,default:null},
   mediaNodeId: {type:String,default:null},
   attendees: [{type:mongoose.Schema.Types.ObjectId,ref:'ChatUser'}],
+  allowMultipleScreenSharing: {type:Boolean,default:false},
+  maxConcurrentScreenShares: {type:Number,default:1,min:1,max:2},
   groupChannelId: {type:mongoose.Schema.Types.ObjectId,ref:'Channel',default:null},
   pendingInvites: [{
     userId: {type:mongoose.Schema.Types.ObjectId,ref:'ChatUser',required:true},

@@ -23,4 +23,11 @@ for(const action of ['start','join','leave','end']) {
     res.json({success:true,data});
   }));
 }
+router.post('/screen-sharing-policy',asyncHandler(async(req,res)=>{
+  const socket=getIO()?.sockets.sockets.get(req.body.socketId);
+  if(!socket || String(socket.chatUser?._id)!==String(req.user._id) || socket.workspaceId!==req.workspaceId) throw new ForbiddenError('A connected session in this workspace is required');
+  if(!req.body.channelId) throw new ValidationError('channelId is required');
+  const data=await service.run({user:req.user,workspaceId:req.workspaceId,socketId:socket.id},req.body.channelId,'screen-sharing-policy',{allowMultipleScreenSharing:req.body.allowMultipleScreenSharing});
+  res.json({success:true,data});
+}));
 export default router;

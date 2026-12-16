@@ -131,7 +131,7 @@ const engine=createHuddleEngine({
     start:async(context,channelId,input={})=>{
       const callType=input?.callType==='video'?'video':'audio';
       let row;
-      try {row=await Huddle.findOneAndUpdate({workspaceId:context.workspaceId,channelId,status:'active'},{$setOnInsert:{startedBy:context.user._id,hostId:context.user._id,startedAt:new Date(),callType}},{upsert:true,returnDocument:'after',setDefaultsOnInsert:true}).lean();}
+      try {row=await Huddle.findOneAndUpdate({workspaceId:context.workspaceId,channelId,status:'active'},{$setOnInsert:{startedBy:context.user._id,hostId:context.user._id,startedAt:new Date(),callType,allowMultipleScreenSharing:false,maxConcurrentScreenShares:1}},{upsert:true,returnDocument:'after',setDefaultsOnInsert:true}).lean();}
       catch(error) {if(error.code!==11000) throw error; row=await Huddle.findOne({workspaceId:context.workspaceId,channelId,status:'active'}).lean();}
       if(row) await startHuddleMessage(row,{messages:Message,users:ChatUser,channels:Channel,publish:emitToChannel,serialize:messageSocketPayload});
       return JSON.parse(JSON.stringify(row));
@@ -154,6 +154,14 @@ const engine=createHuddleEngine({
       if(updated) return String(updated.hostId || updated.startedBy || toHostId);
       const current=await Huddle.findOne({_id:id,status:'active'}).select('hostId startedBy').lean();
       return current ? String(current.hostId || current.startedBy || toHostId) : String(toHostId);
+    },
+    screenSharingPolicy:async(id,allowMultipleScreenSharing,maxConcurrentScreenShares)=>{
+      const row=await Huddle.findOneAndUpdate(
+        {_id:id,status:'active'},
+        {$set:{allowMultipleScreenSharing:Boolean(allowMultipleScreenSharing),maxConcurrentScreenShares:allowMultipleScreenSharing?2:1}},
+        {returnDocument:'after'},
+      ).lean();
+      return row ? JSON.parse(JSON.stringify(row)) : null;
     },
     notes:async(id,text,version)=>{
       const current=await Huddle.findOne({_id:id,status:'active',notesVersion:version}).select('notesMessageId').lean();

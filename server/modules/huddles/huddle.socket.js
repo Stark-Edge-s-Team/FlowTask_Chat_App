@@ -41,7 +41,7 @@ export default function registerHuddleSocket(io,socket,huddleService=service) {
       }
     });
   }
-  for(const action of ['invite','hand','reaction','notes','notes-sync','notes-edit','notes-typing','notes-save','screen-state','camera-state','audio-ready','audio-state','audio-config','signal']) {
+  for(const action of ['invite','hand','reaction','notes','notes-sync','notes-edit','notes-typing','notes-save','screen-state','screen-sharing-policy','camera-state','audio-ready','audio-state','audio-config','signal']) {
     socket.on(`huddle:${action}`,async(payload={},ack)=>{
       if(typeof ack!=='function')return;
       try {
@@ -62,8 +62,8 @@ export default function registerHuddleSocket(io,socket,huddleService=service) {
             channelId:payload.channelId,huddleId:String(state.huddle._id),workspaceId:String(socket.workspaceId),
           });
           ack({success:true,data:{state,...config,...media}});
-        } else if(['invite','hand','reaction','notes','notes-sync','notes-edit','notes-typing','notes-save','screen-state','camera-state'].includes(action)) {
-          const state=await huddleService.run(context(),payload.channelId,action,{raised:payload.raised,emoji:payload.emoji,text:payload.text,version:payload.version,sharing:payload.sharing,enabled:payload.enabled,update:payload.update,typing:payload.typing,screenShare:payload.screenShare,previousShareId:payload.previousShareId,shareId:payload.shareId,targetUserIds:payload.targetUserIds,targetUserId:payload.targetUserId});
+        } else if(['invite','hand','reaction','notes','notes-sync','notes-edit','notes-typing','notes-save','screen-state','screen-sharing-policy','camera-state'].includes(action)) {
+          const state=await huddleService.run(context(),payload.channelId,action,{raised:payload.raised,emoji:payload.emoji,text:payload.text,version:payload.version,sharing:payload.sharing,enabled:payload.enabled,update:payload.update,typing:payload.typing,screenShare:payload.screenShare,previousShareId:payload.previousShareId,shareId:payload.shareId,allowMultipleScreenSharing:payload.allowMultipleScreenSharing,targetUserIds:payload.targetUserIds,targetUserId:payload.targetUserId});
           const {invitation,...snapshot}=state;
           ack({success:true,data:{state:snapshot,...(invitation?{invitation}:{})}});
         } else if(action==='audio-state') {
