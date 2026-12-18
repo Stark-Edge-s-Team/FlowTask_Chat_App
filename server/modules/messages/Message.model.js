@@ -111,6 +111,7 @@ const activityMetaSchema = new Schema({
   targetFlowTaskUserId: { type: String, default: null },
   targetProfileUpdatedAt: { type: Date, default: null },
   actionType: { type: String, default: null },
+  timeEntryId: { type: String, default: null },
   entryType: { type: String, default: null },
   entityType: { type: String, default: null },
   entityName: { type: String, default: null },

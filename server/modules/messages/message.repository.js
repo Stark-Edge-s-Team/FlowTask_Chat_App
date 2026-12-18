@@ -72,16 +72,24 @@ class MessageRepository {
     const windowMs = typeof optionsOrWindow === 'number' ? optionsOrWindow : (optionsOrWindow?.windowMs ?? 30000);
     const oldValue = typeof optionsOrWindow === 'object' ? optionsOrWindow?.oldValue : undefined;
     const newValue = typeof optionsOrWindow === 'object' ? optionsOrWindow?.newValue : undefined;
+    const timeEntryId = typeof optionsOrWindow === 'object' ? optionsOrWindow?.timeEntryId : undefined;
     const since = new Date(Date.now() - windowMs);
     const filter = {
       channelId,
       'activityMeta.eventType': eventType,
       'activityMeta.taskId': taskId,
-      createdAt: { $gte: since },
       isDeleted: { $ne: true },
     };
-    if (oldValue !== undefined) filter['activityMeta.oldValue'] = oldValue;
-    if (newValue !== undefined) filter['activityMeta.newValue'] = newValue;
+    if (timeEntryId) {
+      filter['activityMeta.timeEntryId'] = String(timeEntryId);
+      if (!String(eventType).endsWith('_ADDED')) {
+        filter.createdAt = { $gte: since };
+      }
+    } else {
+      filter.createdAt = { $gte: since };
+      if (oldValue !== undefined) filter['activityMeta.oldValue'] = oldValue;
+      if (newValue !== undefined) filter['activityMeta.newValue'] = newValue;
+    }
     const exists = await Message.exists(filter);
     return !!exists;
   }

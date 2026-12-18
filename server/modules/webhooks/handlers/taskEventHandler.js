@@ -252,10 +252,14 @@ function buildTimeEntryActivityMeta({
   const actionType = resolveTimeActionType(eventName, payload);
   const totals = resolveTimeTotals(payload, entryType);
   const actorAvatar = payload?.actor?.avatar || null;
+  const timeEntryId = normalizeEntityId(
+    currentEntry?.id || currentEntry?._id || previousEntry?.id || previousEntry?._id || payload?.timeEntry?.id || payload?.timeEntry?._id || null,
+  );
 
   return {
     eventType: eventName,
     actionType,
+    timeEntryId,
     taskId,
     channelId,
     projectId: normalizedBoardId,
@@ -839,10 +843,10 @@ export function registerTaskEventHandlers() {
       const fallbackEntry = resolveTimeEntryState(timeEntry);
       const oldValue = previousEntry
         ? formatTimeEntryDuration(previousEntry)
-        : (eventName === FLOWTASK_EVENTS.TIME_ENTRY_DELETED && fallbackEntry ? formatTimeEntryDuration(fallbackEntry) : null);
+        : (isDeleteEvent(eventName) && fallbackEntry ? formatTimeEntryDuration(fallbackEntry) : null);
       const newValue = currentEntry
         ? formatTimeEntryDuration(currentEntry)
-        : (eventName === FLOWTASK_EVENTS.TIME_ENTRY_ADDED && fallbackEntry ? formatTimeEntryDuration(fallbackEntry) : null);
+        : (!isUpdateEvent(eventName) && !isDeleteEvent(eventName) && fallbackEntry ? formatTimeEntryDuration(fallbackEntry) : null);
       const entityContext = resolveTimeEntityContext(payload);
       const taskId = card?._id || payload.task?.id || payload.task?._id || null;
       const activityMeta = buildTimeEntryActivityMeta({

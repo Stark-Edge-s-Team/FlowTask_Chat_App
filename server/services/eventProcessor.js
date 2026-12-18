@@ -114,7 +114,7 @@ class EventProcessor {
         step: 'event_processing_error',
       });
 
-      await ProcessedEvent.markFailed(deliveryId, error, workspaceId);
+      await ProcessedEvent.markFailed(deliveryId, error, workspaceId, dispatchPayload);
 
       return { status: 'failed', statusCode: 500 };
     }

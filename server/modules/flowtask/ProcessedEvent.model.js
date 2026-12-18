@@ -147,7 +147,7 @@ processedEventSchema.statics.markCompleted = function (deliveryId, workspaceId) 
   );
 };
 
-processedEventSchema.statics.markFailed = function (deliveryId, error, workspaceId) {
+processedEventSchema.statics.markFailed = function (deliveryId, error, workspaceId, payload) {
   if (!workspaceId) {
     throw new Error('ProcessedEvent.markFailed: workspaceId is required — refusing an unscoped update.');
   }
@@ -156,6 +156,7 @@ processedEventSchema.statics.markFailed = function (deliveryId, error, workspace
     {
       status: EVENT_STATUS.FAILED,
       lastError: typeof error === 'string' ? error : error?.message || 'Unknown error',
+      ...(payload ? { payload } : {}),
     },
   );
 };

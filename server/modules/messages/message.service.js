@@ -557,7 +557,11 @@ class MessageService {
         channelId,
         activityMeta.eventType,
         String(activityMeta.taskId),
-        { oldValue: activityMeta.oldValue, newValue: activityMeta.newValue },
+        {
+          oldValue: activityMeta.oldValue,
+          newValue: activityMeta.newValue,
+          timeEntryId: activityMeta.timeEntryId,
+        },
       );
       if (isDuplicate) {
         logger.warn('sendSystemMessage: duplicate activity suppressed', {
