@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { Folder, ListPlus, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Folder, FolderOpen, ListPlus, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import SidebarSection from "./sidebar/SidebarSection";
 import SidebarItem from "./sidebar/SidebarItem";
 import ChannelListItem from "./sidebar/ChannelListItem";
@@ -132,7 +132,7 @@ const CategoryGroup = ({
   return (
     <SidebarSection
       key={`cat_${category._id}`}
-      icon={category.icon || <Folder size={15} />}
+      icon={expanded ? <FolderOpen size={15} /> : <Folder size={15} />}
       title={category.name}
       expanded={expanded}
       onToggle={onToggle}

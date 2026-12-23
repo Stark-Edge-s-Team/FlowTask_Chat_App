@@ -41,17 +41,15 @@ const SidebarItem = memo(function SidebarItem({
       type="button"
       onClick={onClick}
       onKeyDown={onKeyDown}
-      className={`sidebar-item ${isActive ? "active" : ""} ${className}`}
+      className={`sidebar-item ${isActive ? "active" : ""} ${isBold && !isActive ? "is-unread" : ""} ${className}`}
       role="option"
       aria-selected={ariaSelected ?? isActive}
+      title={typeof label === "string" ? label : undefined}
     >
       {icon && <span className="sidebar-item-icon">{icon}</span>}
 
       <span className="sidebar-item-content">
-        <span
-          className="sidebar-item-label"
-          style={{ fontWeight: isBold ? 600 : 400 }}
-        >
+        <span className="sidebar-item-label">
           {label}
         </span>
         {sublabel && <span className="sidebar-item-sublabel">{sublabel}</span>}

@@ -37,6 +37,7 @@ import SidebarItem from "./sidebar/SidebarItem";
 import SidebarSection from "./sidebar/SidebarSection";
 import { directoriesAPI } from "../../services/directoriesAPI";
 import ChannelListItem from "./sidebar/ChannelListItem";
+import SidebarHuddleIndicator from "./sidebar/SidebarHuddleIndicator";
 import api, { categoryAPI } from "../../services/api";
 import { useUIStore } from '../../stores/uiStore';
 import toast from "react-hot-toast";
@@ -547,7 +548,7 @@ export default function NavigationSidebar({
           && ['partial', 'failed'].includes(channelSync.status) && (
           <div
             className="mx-2 mt-2 rounded-md px-3 py-2 text-xs"
-            style={{ color: 'var(--accent-red)', background: 'rgba(220,38,38,.06)' }}
+            style={{ color: 'var(--accent-red)', background: 'color-mix(in srgb, var(--accent-red) 12%, transparent)' }}
             role="status"
           >
             Some project channels could not be synchronized. They will be retried during reconciliation.
@@ -555,7 +556,8 @@ export default function NavigationSidebar({
         )}
         {/* ── Quick Nav Items (Home mode only) ── */}
         {!isDMMode && (
-          <div className="pt-2 pb-1">
+          <>
+          <div className="sidebar-quick-nav">
             <NavButton
               icon={MessageSquareText}
               label="Threads"
@@ -592,6 +594,7 @@ export default function NavigationSidebar({
                 onClose?.();
               }}
             />
+          </div>
             {isWorkspaceAdmin && (
               <SidebarSection
                 title="External Connections"
@@ -634,9 +637,9 @@ export default function NavigationSidebar({
                             <span
                               className="truncate text-[10px] shrink-0"
                               style={{
-                                color: 'rgba(255, 255, 255, 0.75)',
-                                background: 'rgba(255, 255, 255, 0.12)',
-                                border: '1px solid rgba(255, 255, 255, 0.3)',
+                                color: 'var(--sidebar-text-dim)',
+                                background: 'var(--sidebar-chip-bg)',
+                                border: '1px solid var(--sidebar-chip-border)',
                                 padding: '1px 6px',
                                 borderRadius: '4px',
                                 fontWeight: 500
@@ -652,8 +655,8 @@ export default function NavigationSidebar({
                         <span
                           className="text-[10px]"
                           style={{
-                            color: "rgba(255, 255, 255, 0.8)",
-                            background: "rgba(255, 255, 255, 0.15)",
+                            color: "var(--sidebar-text-dim)",
+                            background: "var(--sidebar-chip-bg)",
                             padding: "2px 6px",
                             borderRadius: "4px",
                             fontWeight: 500,
@@ -682,7 +685,7 @@ export default function NavigationSidebar({
                 onCreateCategory={() => setShowCreateCategory(true)}
               />
             )}
-          </div>
+          </>
         )}
 
         {/* ── Unread Section ── */}
@@ -797,7 +800,7 @@ export default function NavigationSidebar({
         )}
 
         {/* Channel Sections */}
-        <div className="pt-1">
+        <div>
           {!isDMMode && systemChannels.length > 0 && (
             <SidebarSection
               title="System"
@@ -991,7 +994,7 @@ export default function NavigationSidebar({
 
         {/* ── Apps footer ── */}
         {!isDMMode && (
-          <div className="py-3 shrink-0 mt-auto">
+          <div className="sidebar-footer-nav">
             <NavButton icon={AppWindow} label="Apps" onClick={() => {}} />
           </div>
         )}
@@ -1042,8 +1045,11 @@ export default function NavigationSidebar({
 function NavButton({ icon: Icon, label, onClick, badge, active, hasDropdown, expanded }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       className={`sidebar-item ${active ? "active" : ""}`}
+      aria-current={active ? "page" : undefined}
+      title={label}
     >
       <span className="sidebar-item-icon">
         <Icon size={16} />
@@ -1095,10 +1101,10 @@ function SavedMessagesItem({
             <div
               className="flex items-center justify-center"
               style={{
-                width: 28,
-                height: 28,
+                width: 32,
+                height: 32,
                 borderRadius: "50%",
-                background: "var(--bg-active)",
+                background: "var(--sidebar-chip-bg)",
               }}
             >
               <svg
@@ -1131,7 +1137,7 @@ function SavedMessagesItem({
                   avatar: user?.avatar,
                   onlineStatus: "online",
                 }}
-                size={28}
+                size={32}
                 showStatus={false}
               />
               <span
@@ -1161,9 +1167,9 @@ function SavedMessagesItem({
               padding: "1px 5px",
               borderRadius: 4,
               background: isActive
-                ? "rgba(255,255,255,0.22)"
-                : "var(--sidebar-icon-hover, var(--bg-active))",
-              color: isActive ? "#fff" : "var(--sidebar-text, var(--accent-primary))",
+                ? "var(--sidebar-active-chip-bg)"
+                : "var(--sidebar-chip-bg)",
+              color: isActive ? "var(--sidebar-active-text)" : "var(--sidebar-text)",
               lineHeight: "14px",
             }}
           >
@@ -1176,7 +1182,7 @@ function SavedMessagesItem({
           <span
             className="flex items-center gap-1"
             style={{
-              color: "var(--accent-primary)",
+              color: isActive ? "var(--sidebar-active-subtext)" : "var(--sidebar-text-dim)",
               fontSize: 11,
             }}
           >
@@ -1191,7 +1197,7 @@ function SavedMessagesItem({
           <span
             className="text-[11px]"
             style={{
-              color: isActive ? "rgba(255,255,255,0.9)" : "var(--sidebar-text-dim, var(--text-timestamp))",
+              color: isActive ? "var(--sidebar-active-subtext)" : "var(--sidebar-text-muted)",
             }}
           >
             {timeAgo}
@@ -1240,7 +1246,7 @@ function DMListItem({
               avatar: channel.avatar,
               onlineStatus: isOnline ? (isAway ? "away" : "online") : "offline",
             }}
-            size={28}
+            size={32}
             showStatus={false}
           />
           {isOnline && (
@@ -1265,7 +1271,10 @@ function DMListItem({
         hasDraft ? (
           <span
             className="flex items-center gap-1"
-            style={{ color: "var(--accent-primary)", fontSize: 11 }}
+            style={{
+              color: isActive ? "var(--sidebar-active-subtext)" : "var(--sidebar-text-dim)",
+              fontSize: 11,
+            }}
           >
             <span style={{ fontSize: 10 }}>✏️</span> Draft
           </span>
@@ -1278,7 +1287,7 @@ function DMListItem({
           <span
             className="text-[11px]"
             style={{
-              color: isActive ? "rgba(255,255,255,0.9)" : "var(--sidebar-text-dim, var(--text-timestamp))",
+              color: isActive ? "var(--sidebar-active-subtext)" : "var(--sidebar-text-muted)",
             }}
           >
             {timeAgo}
@@ -1289,13 +1298,16 @@ function DMListItem({
       isBold={unread > 0 || hasDraft}
       badge={unread}
       indicator={
-        isMuted ? (
-          <BellOff
-            size={13}
-            title="Muted"
-            style={{ color: "var(--sidebar-text-dim, var(--text-muted))", opacity: 0.75, flexShrink: 0 }}
-          />
-        ) : undefined
+        <>
+          <SidebarHuddleIndicator channelId={channel._id} isActive={isActive} />
+          {isMuted && (
+            <BellOff
+              size={13}
+              title="Muted"
+              style={{ color: "var(--sidebar-text-dim, var(--text-muted))", opacity: 0.75, flexShrink: 0 }}
+            />
+          )}
+        </>
       }
       onClick={onClick}
     />

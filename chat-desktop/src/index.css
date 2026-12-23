@@ -50,8 +50,8 @@
   --modal-max-height: calc(100dvh - 32px);
 
   /* Layout */
-  --workspace-sidebar-width: 72px;
-  --nav-sidebar-width: 260px;
+  --workspace-sidebar-width: 62px;
+  --nav-sidebar-width: 268px;
   --sidebar-width: 268px;
   --thread-panel-width: 400px;
   --header-height: 52px;
@@ -101,22 +101,43 @@
   */
 
   /* Workspace rail background: slightly darker than the sidebar bg */
-  --sidebar-bg-dark: color-mix(in srgb, var(--sidebar-bg, #3f0e40) 78%, #000);
+  --sidebar-bg-dark: color-mix(in srgb, var(--sidebar-bg) 76%, black);
 
-  /* Nav sidebar: LIGHTER shade of sidebar-bg — mix with white/sidebar-text so it brightens */
-  --sidebar-bg-inner: color-mix(in srgb, var(--sidebar-bg, #3f0e40) 82%, var(--sidebar-text, #f8edf7));
+  /* Nav sidebar: slightly lighter shade of sidebar-bg for clear depth */
+  --sidebar-bg-inner: color-mix(in srgb, var(--sidebar-bg) 88%, var(--sidebar-text));
 
   /* Icon / item hover background — subtle text tint */
-  --sidebar-icon-hover: color-mix(in srgb, var(--sidebar-text, #f8edf7) 12%, transparent);
+  --sidebar-icon-hover: color-mix(in srgb, var(--sidebar-text) 11%, transparent);
+
+  /* Pressed / active-hover background */
+  --sidebar-icon-pressed: color-mix(in srgb, var(--sidebar-text) 16%, transparent);
 
   /* Selected icon background (workspace rail active state) */
-  --sidebar-icon-active-bg: color-mix(in srgb, var(--sidebar-text, #f8edf7) 22%, transparent);
+  --sidebar-icon-active-bg: color-mix(in srgb, var(--sidebar-text) 20%, transparent);
 
   /* Borders and dividers inside the sidebar region */
-  --sidebar-border-color: color-mix(in srgb, var(--sidebar-text, #f8edf7) 10%, transparent);
+  --sidebar-border-color: color-mix(in srgb, var(--sidebar-text) 10%, transparent);
 
-  /* Dimmed text for muted labels, placeholders, and icons */
-  --sidebar-text-dim: color-mix(in srgb, var(--sidebar-text, #f8edf7) 88%, transparent);
+  /* Dimmed text for resting labels, icons, and inactive items */
+  --sidebar-text-dim: color-mix(in srgb, var(--sidebar-text) 82%, transparent);
+
+  /* Muted text for secondary previews, timestamps, and placeholders */
+  --sidebar-text-muted: color-mix(in srgb, var(--sidebar-text) 62%, transparent);
+
+  /* Secondary foreground on active/selected items */
+  --sidebar-active-subtext: color-mix(in srgb, var(--sidebar-active-text) 82%, transparent);
+
+  /* Keyboard focus ring for sidebar interactive controls */
+  --sidebar-focus-ring: color-mix(in srgb, var(--sidebar-text) 65%, var(--sidebar-active));
+
+  /* Subtle pill chip surface inside sidebar rows (e.g. YOU / Guest badges) */
+  --sidebar-chip-bg: color-mix(in srgb, var(--sidebar-text) 14%, transparent);
+  --sidebar-chip-border: color-mix(in srgb, var(--sidebar-text) 22%, transparent);
+  --sidebar-active-chip-bg: color-mix(in srgb, var(--sidebar-active-text) 22%, transparent);
+
+  /* Theme-aware sidebar scrollbar */
+  --sidebar-scrollbar-thumb: color-mix(in srgb, var(--sidebar-text) 20%, transparent);
+  --sidebar-scrollbar-thumb-hover: color-mix(in srgb, var(--sidebar-text) 34%, transparent);
 }
 
 /* ─── Dark Theme (default) ──────────────────────────────────────────────── */
@@ -2974,8 +2995,8 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 12px 0 8px;
-  /* Use derived dark sidebar shade — theme-aware, auto-updates on theme change */
+  gap: 4px;
+  padding: 12px 0 10px;
   background: var(--sidebar-bg-dark, var(--bg-workspace-sidebar));
   border-right: 1px solid var(--sidebar-border-color, var(--border-secondary));
   z-index: 40;
@@ -2987,15 +3008,16 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
-  border-radius: var(--radius-lg);
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
   background: transparent;
   color: var(--sidebar-text-dim, var(--text-timestamp));
   border: none;
   cursor: pointer;
-  transition: all var(--transition-fast);
-  margin-bottom: 2px;
+  transition: background-color 150ms ease, color 150ms ease, transform 120ms ease;
+  margin-bottom: 0;
+  flex-shrink: 0;
 }
 
 .workspace-sidebar-icon:hover {
@@ -3003,10 +3025,20 @@ body {
   color: var(--sidebar-text, var(--text-white));
 }
 
+.workspace-sidebar-icon:active {
+  background: var(--sidebar-icon-pressed, var(--sidebar-icon-hover));
+  transform: scale(0.95);
+}
+
+.workspace-sidebar-icon:focus-visible {
+  outline: 2px solid var(--sidebar-focus-ring, var(--accent-primary));
+  outline-offset: 2px;
+}
+
 .workspace-sidebar-icon.active {
-  background: var(--sidebar-icon-active-bg);
-  color: var(--sidebar-text, var(--text-white));
-  box-shadow: inset 0 0 0 2px var(--sidebar-active, var(--accent-primary));
+  background: var(--sidebar-active, var(--accent-primary));
+  color: var(--sidebar-active-text, var(--text-white));
+  box-shadow: none;
 }
 
 .workspace-sidebar-icon[data-tooltip]::after {
@@ -3015,40 +3047,40 @@ body {
   left: 100%;
   top: 50%;
   transform: translateY(-50%) translateX(8px);
-  background: var(--bg-elevated, #1a1d21);
-  color: #ffffff;
-  padding: 6px 12px;
-  border-radius: 6px;
-  font-size: 13px;
+  background: var(--bg-tooltip, var(--sidebar-bg-dark));
+  color: var(--text-tooltip, var(--sidebar-text));
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  transition: opacity 150ms ease, transform 150ms cubic-bezier(0.16, 1, 0.3, 1), visibility 150ms ease;
+  box-shadow: var(--shadow-md);
   z-index: 100;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--sidebar-border-color, var(--border-primary));
 }
 
-.workspace-sidebar-icon[data-tooltip]:hover::after {
+.workspace-sidebar-icon[data-tooltip]:hover::after,
+.workspace-sidebar-icon[data-tooltip]:focus-visible::after {
   opacity: 1;
   visibility: visible;
-  transform: translateY(-50%) translateX(14px);
+  transform: translateY(-50%) translateX(12px);
 }
 
 .workspace-sidebar-icon.active::before {
   content: "";
   position: absolute;
-  left: -14px;
+  left: calc((var(--workspace-sidebar-width) - 40px) / -2);
   top: 50%;
   transform: translateY(-50%);
-  width: 4px;
-  height: 24px;
-  /* Use sidebar-active accent color for the pill indicator */
-  background: var(--sidebar-active, var(--accent-primary));
-  border-radius: 0 4px 4px 0;
-  animation: slideInLeft 0.3s ease-out;
+  width: 3px;
+  height: 20px;
+  background: var(--sidebar-active-text, var(--sidebar-text));
+  border-radius: 0 3px 3px 0;
+  animation: slideInLeft 180ms ease-out;
 }
 
 .workspace-sidebar-icon .badge-dot {
@@ -3065,7 +3097,7 @@ body {
 .workspace-sidebar-divider {
   width: 28px;
   height: 1px;
-  background: var(--sidebar-border-color, rgba(255, 255, 255, 0.15));
+  background: var(--sidebar-border-color);
   margin: 6px 0;
 }
 
@@ -3201,24 +3233,48 @@ body {
   padding-bottom: 8px;
   width: 100%;
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--sidebar-scrollbar-thumb) transparent;
+}
+
+.context-sidebar-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.context-sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.context-sidebar-scroll::-webkit-scrollbar-thumb {
+  background: var(--sidebar-scrollbar-thumb);
+  border-radius: var(--radius-full);
+}
+
+.context-sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--sidebar-scrollbar-thumb-hover);
 }
 
 /* ─── Sidebar Section (Collapsible Group) ───────────────────────────────── */
 
 .sidebar-section {
   /* Flat — no card/box background. The sidebar is one continuous surface. */
-  margin: 0 0 2px;
+  margin: 4px 0 0;
   border-radius: 0;
   background: transparent;
   padding: 0;
+}
+
+.sidebar-section:first-child {
+  margin-top: 2px;
 }
 
 .sidebar-section-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 16px 2px 12px;
-  min-height: 28px;
+  gap: 4px;
+  padding: 0 8px;
+  min-height: 30px;
 }
 
 .sidebar-section-toggle {
@@ -3227,34 +3283,91 @@ body {
   gap: 0;
   background: transparent;
   border: none;
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 11.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--sidebar-text, var(--text-white));
-  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: -0.005em;
+  color: var(--sidebar-text-dim, var(--sidebar-text));
+  padding: 4px 8px;
   min-width: 0;
   flex: 1;
   overflow: hidden;
   text-align: left;
-  /* Removed opacity dimming to ensure crisp visibility */
-  transition: color var(--transition-fast), transform var(--transition-fast);
+  transition: color 150ms ease, background-color 150ms ease;
 }
 
 .sidebar-section-toggle:hover {
-  color: #fff; /* Always pop to pure white on hover if possible */
+  color: var(--sidebar-text);
+  background: var(--sidebar-icon-hover);
 }
 
-.sidebar-section-icon-wrapper {
+.sidebar-section-toggle:focus-visible {
+  outline: 2px solid var(--sidebar-focus-ring, var(--accent-primary));
+  outline-offset: -2px;
+}
+
+.sidebar-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px 2px 16px;
+  min-height: 26px;
+}
+
+.sidebar-section-heading-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--sidebar-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.sidebar-section-chevron {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  margin-right: 4px;
+  color: var(--sidebar-text-muted);
+  transition: transform 150ms ease, color 150ms ease;
+}
+
+.sidebar-section-chevron.is-expanded {
+  transform: rotate(90deg);
+}
+
+.sidebar-section-toggle:hover .sidebar-section-chevron {
+  color: var(--sidebar-text);
+}
+
+.sidebar-section-icon-wrapper {
+  display: grid;
+  place-items: center;
+  inline-size: 18px;
+  block-size: 18px;
   flex-shrink: 0;
   margin-right: 8px;
   color: inherit;
+  pointer-events: none;
+}
+
+.sidebar-section-icon-wrapper > .sidebar-section-icon-default,
+.sidebar-section-icon-wrapper > .sidebar-section-icon-hover {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  block-size: 100%;
 }
 
 .sidebar-category-emoji {
@@ -3263,26 +3376,41 @@ body {
   display: inline-block;
 }
 
+.sidebar-section-toggle.has-custom-icon .sidebar-section-icon-default {
+  visibility: visible;
+}
+
 .sidebar-section-toggle.has-custom-icon .sidebar-section-icon-hover {
-  display: none;
+  visibility: hidden;
+  transition: transform 140ms ease;
 }
 
-.sidebar-section-toggle.has-custom-icon:hover .sidebar-section-icon-default {
-  display: none;
+.sidebar-section-toggle.has-custom-icon[aria-expanded="true"] .sidebar-section-icon-hover {
+  transform: rotate(90deg);
 }
 
-.sidebar-section-toggle.has-custom-icon:hover .sidebar-section-icon-hover {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+@media (hover: hover) and (pointer: fine) {
+  .sidebar-section-header:hover .sidebar-section-toggle.has-custom-icon[aria-expanded] .sidebar-section-icon-default {
+    visibility: hidden;
+  }
+
+  .sidebar-section-header:hover .sidebar-section-toggle.has-custom-icon[aria-expanded] .sidebar-section-icon-hover {
+    visibility: visible;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-section-toggle.has-custom-icon .sidebar-section-icon-hover {
+    transition: none;
+  }
 }
 
 .sidebar-section-title {
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--sidebar-text, var(--text-white));
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: -0.005em;
+  color: inherit;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3293,33 +3421,42 @@ body {
 
 
 .sidebar-section-count {
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 10.5px;
+  font-weight: 600;
   margin-left: auto;
   padding: 1px 6px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--sidebar-text, #fff) 12%, transparent);
-  color: color-mix(in srgb, var(--sidebar-text, #fff) 85%, transparent);
-  border: 1px solid color-mix(in srgb, var(--sidebar-text, #fff) 8%, transparent);
+  border-radius: var(--radius-full);
+  background: var(--sidebar-chip-bg);
+  color: var(--sidebar-text-dim);
+  border: 1px solid var(--sidebar-border-color);
   flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .sidebar-section-add {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 3px;
-  border-radius: var(--radius-sm);
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
   background: transparent;
   border: none;
   cursor: pointer;
-  color: var(--sidebar-text-dim, var(--text-muted));
-  transition: color var(--transition-fast), background var(--transition-fast);
+  color: var(--sidebar-text-muted, var(--sidebar-text-dim));
+  transition: color 150ms ease, background-color 150ms ease;
+  flex-shrink: 0;
 }
 
 .sidebar-section-add:hover {
-  color: var(--sidebar-text, var(--text-white));
+  color: var(--sidebar-text);
   background: var(--sidebar-icon-hover);
+}
+
+.sidebar-section-add:focus-visible {
+  outline: 2px solid var(--sidebar-focus-ring, var(--accent-primary));
+  outline-offset: -1px;
 }
 
 /* Custom category actions stay quiet until the category row is in use. */
@@ -3458,24 +3595,52 @@ body {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  padding: 0 0 6px 20px;
+  padding: 2px 8px 2px 34px;
+}
+
+/* DM list aligns flush with quick-nav / headers so avatars line up cleanly */
+.sidebar-section--dms > .sidebar-section-list {
+  padding-left: 8px;
 }
 
 .sidebar-nested-list {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  padding: 0 0 6px 20px;
+  padding: 2px 8px 2px 34px;
 }
 
 .sidebar-nested-empty {
   font-size: 12px;
   font-weight: 400;
-  padding: 5px 16px 5px 20px;
-  color: var(--sidebar-text-dim, var(--text-muted));
-  opacity: 0.8;
+  padding: 4px 8px;
+  color: var(--sidebar-text-muted, var(--sidebar-text-dim));
 }
 
+.sidebar-quick-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 8px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--sidebar-border-color);
+}
+
+.sidebar-section--dms:not(.is-dm-mode) {
+  border-top: 1px solid var(--sidebar-border-color);
+  margin-top: 8px;
+  padding-top: 6px;
+}
+
+.sidebar-footer-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 8px 10px;
+  border-top: 1px solid var(--sidebar-border-color);
+  margin-top: auto;
+  flex-shrink: 0;
+}
 
 /* ─── Sidebar Item (Shared List Item) ───────────────────────────────────── */
 
@@ -3489,42 +3654,52 @@ body {
   overflow: hidden;
   text-align: left;
   position: relative;
-  padding: 5px 16px 5px 9px;
-  border-radius: 0;
+  padding: 4px 8px;
+  border-radius: 6px;
   border: none;
   background: transparent;
-  /* Use full sidebar-text — no dim. Items must be crisp and legible */
-  color: var(--sidebar-text, #fff);
+  color: var(--sidebar-text-dim, var(--sidebar-text));
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 400;
   cursor: pointer;
-  transition: background var(--transition-fast), color var(--transition-fast), opacity var(--transition-fast);
+  transition: background-color 150ms ease, color 150ms ease;
   min-height: 30px;
-  border-left: 3px solid transparent;
-  /* Slightly dim non-active items so active ones pop */
-  opacity: 0.82;
+  opacity: 1;
 }
 
 .sidebar-item:hover {
   background: var(--sidebar-icon-hover);
-  color: var(--sidebar-text, #fff);
-  opacity: 1;
-  border-left-color: transparent;
+  color: var(--sidebar-text);
+}
+
+.sidebar-item:active {
+  background: var(--sidebar-icon-pressed, var(--sidebar-icon-hover));
+}
+
+.sidebar-item:focus-visible {
+  outline: 2px solid var(--sidebar-focus-ring, var(--accent-primary));
+  outline-offset: -2px;
+}
+
+.sidebar-item.is-unread {
+  color: var(--sidebar-text);
+}
+
+.sidebar-item.is-unread .sidebar-item-label {
+  font-weight: 600;
 }
 
 .sidebar-item.active {
   background: var(--sidebar-active, var(--accent-primary));
-  color: var(--sidebar-active-text, #fff);
+  color: var(--sidebar-active-text, var(--text-on-accent));
   font-weight: 600;
-  opacity: 1;
-  border-left-color: rgba(255,255,255,0.5);
   box-shadow: none;
 }
 
 .sidebar-item.active .sidebar-item-sublabel,
 .sidebar-item.active .sidebar-item-meta {
-  color: rgba(255, 255, 255, 0.75);
+  color: var(--sidebar-active-subtext, var(--sidebar-active-text));
 }
 
 .sidebar-item-icon {
@@ -3532,10 +3707,9 @@ body {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 20px;
+  width: 18px;
   margin-right: 8px;
-  height: 20px;
-  /* Icons inherit the item's opacity — always fully rendered within the item */
+  height: 18px;
   opacity: 1;
   color: inherit;
 }
@@ -3545,7 +3719,7 @@ body {
 }
 
 .sidebar-item-content {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -3556,7 +3730,7 @@ body {
 .sidebar-item-label {
   display: block;
   font-size: 13.5px;
-  font-weight: 400;
+  font-weight: inherit;
   color: inherit;
   white-space: nowrap;
   overflow: hidden;
@@ -3568,19 +3742,26 @@ body {
 }
 
 .sidebar-item.active .sidebar-item-label {
-  color: var(--sidebar-active-text, #fff);
+  color: var(--sidebar-active-text, var(--text-on-accent));
   font-weight: 600;
+}
+
+/* Keep active channel labels crisp single-line with ellipsis (full name shown in title tooltip) */
+.sidebar-item.active:not(.sidebar-item--conversation) .sidebar-item-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sidebar-item-sublabel {
   display: block;
   font-size: 12px;
-  color: var(--sidebar-text-dim, var(--text-muted));
+  color: var(--sidebar-text-muted, var(--sidebar-text-dim));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   margin-top: 1px;
-  line-height: 1.4;
+  line-height: 1.35;
   min-width: 0;
   max-width: 100%;
   text-align: left;
@@ -3593,7 +3774,8 @@ body {
   flex-shrink: 0;
   margin-left: 8px;
   font-size: 11px;
-  color: var(--sidebar-text-dim, var(--text-muted));
+  color: var(--sidebar-text-muted, var(--sidebar-text-dim));
+  font-variant-numeric: tabular-nums;
 }
 
 .sidebar-item-indicators {
@@ -3625,23 +3807,29 @@ body {
 
 /* Keep DM names, previews and delivery metadata aligned at every sidebar width. */
 .sidebar-item.sidebar-item--conversation {
-  min-height: 48px;
-  padding-top: 6px;
-  padding-bottom: 6px;
+  min-height: 50px;
+  padding: 6px 8px;
+  border-radius: 8px;
 }
 .sidebar-item--conversation .sidebar-item-icon {
-  width: 28px;
-  height: 28px;
-  margin-right: 9px;
+  width: 32px;
+  height: 32px;
+  margin-right: 10px;
 }
 .sidebar-item--conversation .sidebar-item-content {
   flex: 1 1 0%;
 }
 .sidebar-item--conversation .sidebar-item-label {
+  font-weight: 500;
   line-height: 18px;
+  color: var(--sidebar-text);
+}
+.sidebar-item--conversation.is-unread .sidebar-item-label {
+  font-weight: 700;
 }
 .sidebar-item--conversation .sidebar-item-sublabel {
   line-height: 17px;
+  color: var(--sidebar-text-muted);
 }
 .sidebar-item--conversation .sidebar-item-meta {
   display: grid;
@@ -3651,15 +3839,16 @@ body {
   align-self: flex-start;
   row-gap: 1px;
   column-gap: 0;
-  margin-left: 10px;
+  margin-left: 8px;
   flex-shrink: 0;
   white-space: nowrap;
 }
 .sidebar-item--conversation .sidebar-item-meta-primary,
 .sidebar-item--conversation .sidebar-item-meta > :first-child:not(.sidebar-item-indicators):not(.sidebar-item-badge) {
   grid-row: 1;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 18px;
+  font-variant-numeric: tabular-nums;
 }
 .sidebar-item--conversation .sidebar-item-indicators {
   grid-row: 2;
@@ -3695,6 +3884,89 @@ body {
 .sidebar-self-label > span:last-child {
   flex-shrink: 0;
 }
+
+/* ─── Live Huddle Indicator in Sidebar DM Rows ──────────────────────────── */
+
+.sidebar-huddle-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px 0 3px;
+  border-radius: var(--radius-sm);
+  background: var(--sidebar-chip-bg);
+  border: 1px solid var(--sidebar-chip-border);
+  color: var(--sidebar-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.sidebar-huddle-indicator.is-active {
+  background: var(--sidebar-active-chip-bg);
+  border-color: color-mix(in srgb, var(--sidebar-active-text) 24%, transparent);
+  color: var(--sidebar-active-text);
+}
+
+.sidebar-item:hover .sidebar-huddle-indicator:not(.is-active) {
+  background: var(--sidebar-icon-pressed);
+}
+
+.sidebar-huddle-avatars {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.sidebar-huddle-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-full);
+  border: 1.5px solid var(--sidebar-bg-inner);
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--sidebar-chip-bg);
+}
+
+.sidebar-huddle-avatar + .sidebar-huddle-avatar {
+  margin-left: -5px;
+}
+
+.sidebar-huddle-indicator.is-active .sidebar-huddle-avatar {
+  border-color: var(--sidebar-active);
+}
+
+.sidebar-huddle-icon {
+  flex-shrink: 0;
+  color: currentColor;
+}
+
+.sidebar-huddle-count {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: currentColor;
+}
+
+@media (max-width: 1199px) {
+  .sidebar-huddle-avatar:nth-child(n + 3) {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-huddle-indicator {
+    transition: none;
+  }
+}
+
 
 /* ─── Collapsed Sidebar Adjustments ─────────────────────────────────────── */
 .context-sidebar.is-collapsed .sidebar-section-list,
@@ -4096,16 +4368,21 @@ body {
   justify-content: center;
   width: 24px;
   height: 24px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-active);
-  color: var(--accent-primary);
+  border-radius: 6px;
+  background: var(--sidebar-icon-hover);
+  color: var(--sidebar-text-dim);
   flex-shrink: 0;
-  transition: background var(--transition-fast), transform var(--transition-normal);
+  transition: background-color 150ms ease, color 150ms ease, transform 200ms ease;
+}
+
+.wss-trigger:hover .wss-chevron {
+  background: var(--sidebar-icon-pressed);
+  color: var(--sidebar-text);
 }
 
 .wss-chevron--open {
-  background: var(--accent-primary);
-  color: #fff;
+  background: var(--sidebar-active);
+  color: var(--sidebar-active-text);
   transform: rotate(180deg);
 }
 
@@ -4784,24 +5061,24 @@ body {
   display: flex;
   align-items: center;
   width: 100%;
-  height: 28px;
-  background: var(--sidebar-icon-hover, rgba(255, 255, 255, 0.08));
-  border: 1px solid var(--sidebar-border-color, rgba(255, 255, 255, 0.12));
+  height: 30px;
+  background: var(--sidebar-icon-hover);
+  border: 1px solid var(--sidebar-border-color);
   border-radius: 6px;
   padding: 0 8px;
   box-sizing: border-box;
-  transition: all var(--transition-fast, 150ms ease);
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
 }
 
 .dm-search-bar__inner:focus-within {
-  background: color-mix(in srgb, var(--sidebar-text, #ffffff) 16%, transparent);
-  border-color: color-mix(in srgb, var(--sidebar-text, #ffffff) 32%, transparent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sidebar-text, #ffffff) 8%, transparent);
+  background: var(--sidebar-icon-pressed);
+  border-color: var(--sidebar-chip-border);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sidebar-text) 10%, transparent);
 }
 
 .dm-search-bar__icon {
   flex-shrink: 0;
-  color: var(--sidebar-text-dim, rgba(255, 255, 255, 0.5));
+  color: var(--sidebar-text-muted);
   margin-right: 6px;
   pointer-events: none;
 }
@@ -4813,16 +5090,16 @@ body {
   border: none;
   outline: none;
   background: transparent;
-  color: var(--sidebar-text, #ffffff);
+  color: var(--sidebar-text);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 400;
   padding: 0;
   line-height: normal;
 }
 
 .dm-search-bar__input::placeholder {
-  color: var(--sidebar-text-dim, rgba(255, 255, 255, 0.5));
+  color: var(--sidebar-text-muted);
 }
 
 .dm-search-bar__clear {
@@ -4834,17 +5111,17 @@ body {
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--sidebar-text, #ffffff) 18%, transparent);
-  color: var(--sidebar-text-dim, rgba(255, 255, 255, 0.7));
+  background: var(--sidebar-chip-bg);
+  color: var(--sidebar-text-dim);
   cursor: pointer;
   flex-shrink: 0;
   margin-left: 4px;
-  transition: all var(--transition-fast, 150ms ease);
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .dm-search-bar__clear:hover {
-  background: color-mix(in srgb, var(--sidebar-text, #ffffff) 30%, transparent);
-  color: var(--sidebar-text, #ffffff);
+  background: var(--sidebar-icon-pressed);
+  color: var(--sidebar-text);
 }
 
 .hover-preview-item-time {
@@ -8067,15 +8344,20 @@ textarea:focus-visible,
 }
 
 .workspace-sidebar-divider {
-  background: color-mix(in srgb, var(--sidebar-text) 15%, transparent);
+  width: 28px;
+  height: 1px;
+  background: var(--sidebar-border-color, color-mix(in srgb, var(--sidebar-text) 15%, transparent));
 }
 
 .workspace-sidebar-icon,
 .workspace-sidebar-create,
 .sidebar-item,
-.sidebar-section-toggle,
+.sidebar-section-toggle {
+  color: var(--sidebar-text-dim, color-mix(in srgb, var(--sidebar-text) 82%, transparent));
+}
+
 .sidebar-section-title {
-  color: var(--sidebar-text-dim, color-mix(in srgb, var(--sidebar-text) 72%, transparent));
+  color: inherit;
 }
 
 /* Header lives on the dark band — use full-brightness sidebar text */
@@ -8087,30 +8369,50 @@ textarea:focus-visible,
 .workspace-sidebar-create:hover,
 .sidebar-item:hover,
 .sidebar-section-toggle:hover {
-  background: var(--sidebar-icon-hover, var(--sidebar-hover)) !important;
-  color: var(--sidebar-text) !important;
+  background: var(--sidebar-icon-hover, var(--sidebar-hover));
+  color: var(--sidebar-text);
 }
 
 .workspace-sidebar-icon.active,
 .sidebar-item.active {
-  background: var(--sidebar-active) !important;
-  color: var(--sidebar-active-text) !important;
+  background: var(--sidebar-active);
+  color: var(--sidebar-active-text);
 }
 
 .workspace-sidebar-icon.active::before {
   background: var(--sidebar-active-text);
 }
 
-.sidebar-item-label,
-.sidebar-item-sublabel,
-.sidebar-item-meta {
-  color: inherit !important;
+.sidebar-item-label {
+  color: inherit;
 }
 
-.sidebar-item.active .sidebar-item-label,
+.sidebar-item-sublabel,
+.sidebar-item-meta {
+  color: var(--sidebar-text-muted, var(--sidebar-text-dim));
+}
+
+.sidebar-item.active .sidebar-item-label {
+  color: var(--sidebar-active-text);
+}
+
 .sidebar-item.active .sidebar-item-sublabel,
 .sidebar-item.active .sidebar-item-meta {
-  color: var(--sidebar-active-text) !important;
+  color: var(--sidebar-active-subtext, var(--sidebar-active-text));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-sidebar-icon,
+  .workspace-sidebar-icon.active::before,
+  .workspace-sidebar-icon[data-tooltip]::after,
+  .sidebar-section-chevron,
+  .sidebar-section-toggle,
+  .sidebar-section-add,
+  .sidebar-item,
+  .wss-chevron {
+    animation: none;
+    transition: none;
+  }
 }
 
 .sidebar-item-badge {

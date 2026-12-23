@@ -31,13 +31,16 @@ export default function ChannelListItem({
 
   return (
     <SidebarItem
-      icon={<Icon size={14} style={{ opacity: isActive ? 1 : 0.65 }} />}
+      icon={<Icon size={15} style={{ opacity: isActive ? 1 : 0.78 }} />}
       label={channel.name}
       sublabel={
         hasDraft ? (
           <span
             className="flex items-center gap-1"
-            style={{ color: "var(--accent-primary)", fontSize: 11 }}
+            style={{
+              color: isActive ? "var(--sidebar-active-subtext)" : "var(--sidebar-text-dim)",
+              fontSize: 11,
+            }}
           >
             <span style={{ fontSize: 10 }}>✏️</span> Draft
           </span>

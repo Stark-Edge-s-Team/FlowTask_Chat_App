@@ -181,7 +181,7 @@ const LAYOUT_STYLES = `
 }
 
 .cl-topbar__workspace .wss-trigger__name {
-  max-width: 190px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -128,7 +128,7 @@ export default function CreateCategoryModal({ onClose }) {
 
   // Custom Category State
   const [customName, setCustomName] = useState("");
-  const [customIcon, setCustomIcon] = useState("✨");
+  const [customIcon, setCustomIcon] = useState("📁");
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const emojiBtnRef = useRef(null);
 

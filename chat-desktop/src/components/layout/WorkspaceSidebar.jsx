@@ -209,6 +209,7 @@ const WorkspaceSidebar = memo(function WorkspaceSidebar() {
             onPointerEnter={(e) => handleHoverEnter(item.id, e)}
             onPointerLeave={() => handleHoverLeave(item.id)}
             aria-label={item.label}
+            aria-current={activeId === item.id ? "page" : undefined}
             data-tooltip={item.label}
           >
             <item.icon size={20} />
@@ -217,26 +218,27 @@ const WorkspaceSidebar = memo(function WorkspaceSidebar() {
                 className="absolute rounded-full pointer-events-none"
                 aria-label="Unread channel messages"
                 style={{
-                  top: "6px",
-                  right: "6px",
-                  width: "9px",
-                  height: "9px",
-                  background: "var(--accent-red, #ef4444)",
-                  boxShadow: "0 0 0 2px var(--sidebar-bg-dark, var(--bg-workspace-sidebar))",
+                  top: "5px",
+                  right: "5px",
+                  width: "8px",
+                  height: "8px",
+                  background: "var(--accent-red)",
+                  boxShadow: "0 0 0 2px var(--sidebar-bg-dark)",
                 }}
               />
             )}
             {item.id === "dms" && dmUnreadCount > 0 && (
               <span
-                className="absolute shadow-[0_0_0_2px_var(--bg-workspace-sidebar)] flex items-center justify-center rounded-full text-[10px] font-bold"
+                className="absolute flex items-center justify-center rounded-full text-[10px] font-bold"
                 style={{
-                  top: "-4px",
-                  right: "-4px",
+                  top: "0px",
+                  right: "0px",
                   minWidth: "16px",
                   height: "16px",
                   padding: "0 4px",
-                  background: "var(--accent-red, #ef4444)",
-                  color: "white",
+                  background: "var(--accent-red)",
+                  color: "var(--text-on-accent)",
+                  boxShadow: "0 0 0 2px var(--sidebar-bg-dark)",
                 }}
               >
                 {dmUnreadCount > 99 ? "99+" : dmUnreadCount}
@@ -244,15 +246,16 @@ const WorkspaceSidebar = memo(function WorkspaceSidebar() {
             )}
             {item.id === "activity" && unreadNotifications > 0 && (
               <span
-                className="absolute shadow-[0_0_0_2px_var(--bg-workspace-sidebar)] flex items-center justify-center rounded-full text-[10px] font-bold"
+                className="absolute flex items-center justify-center rounded-full text-[10px] font-bold"
                 style={{
-                  top: "-4px",
-                  right: "-4px",
+                  top: "0px",
+                  right: "0px",
                   minWidth: "16px",
                   height: "16px",
                   padding: "0 4px",
                   background: "var(--accent-red)",
-                  color: "white",
+                  color: "var(--text-on-accent)",
+                  boxShadow: "0 0 0 2px var(--sidebar-bg-dark)",
                 }}
               >
                 {unreadNotifications > 99 ? "99+" : unreadNotifications}
@@ -261,15 +264,16 @@ const WorkspaceSidebar = memo(function WorkspaceSidebar() {
             {/* Later icon badge: shows count of items in the Later Panel */}
             {item.id === "later" && laterCount > 0 && (
               <span
-                className="absolute shadow-[0_0_0_2px_var(--bg-workspace-sidebar)] flex items-center justify-center rounded-full text-[10px] font-bold"
+                className="absolute flex items-center justify-center rounded-full text-[10px] font-bold"
                 style={{
-                  top: "-4px",
-                  right: "-4px",
+                  top: "0px",
+                  right: "0px",
                   minWidth: "16px",
                   height: "16px",
                   padding: "0 4px",
                   background: "var(--accent-primary)",
-                  color: "white",
+                  color: "var(--text-on-accent)",
+                  boxShadow: "0 0 0 2px var(--sidebar-bg-dark)",
                 }}
               >
                 {laterCount > 99 ? "99+" : laterCount}
